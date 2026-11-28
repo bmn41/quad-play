@@ -22,12 +22,18 @@ body.force-portrait .game-workspace{flex-direction:column!important}
 
 #appShell{width:100%;height:100%;display:flex;flex-direction:column;position:relative;overflow:hidden}
 /* TOPBAR 3D */
-.topbar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:linear-gradient(180deg,rgba(19,29,61,.96),rgba(10,16,38,.92));border-bottom:1px solid rgba(56,189,248,.25);box-shadow:0 6px 24px rgba(0,0,0,.45);z-index:30;gap:8px;flex-shrink:0}
-.brand{display:flex;align-items:center;gap:8px;cursor:pointer}
-.brand-title{font-family:var(--font-logo);font-weight:900;font-size:1.2rem;letter-spacing:1.5px;background:linear-gradient(135deg,#fff 0%,#38bdf8 45%,#fbbf24 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 2px 8px rgba(56,189,248,.45))}
-.top-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;background:rgba(15,23,42,.85);border:1px solid var(--border);font-size:.76rem;font-weight:700;cursor:pointer;color:var(--text);transition:.15s}
-.pill:active{transform:translateY(2px)}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;background:linear-gradient(180deg,rgba(19,29,61,.96),rgba(10,16,38,.92));border-bottom:1px solid rgba(56,189,248,.25);box-shadow:0 6px 24px rgba(0,0,0,.45);position:relative;z-index:50;gap:6px;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:6px;cursor:pointer;flex-shrink:0}
+.brand-title{font-family:var(--font-logo);font-weight:900;font-size:1.15rem;letter-spacing:1.2px;background:linear-gradient(135deg,#fff 0%,#38bdf8 45%,#fbbf24 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 2px 8px rgba(56,189,248,.45))}
+.top-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;min-width:0}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:7px 11px;min-height:36px;border-radius:999px;background:rgba(15,23,42,.85);border:1px solid var(--border);font-size:.76rem;font-weight:700;cursor:pointer;color:var(--text);white-space:nowrap;touch-action:manipulation;position:relative;z-index:2;transition:filter .15s}
+.pill:active{filter:brightness(1.25)}
+@media (max-width:480px){
+  .topbar{padding:calc(10px + env(safe-area-inset-top, 0px)) 8px 8px}
+  .brand svg{width:28px;height:28px}
+  .brand-title{font-size:.95rem;letter-spacing:.6px}
+  .pill{padding:7px 9px;font-size:.72rem}
+}
 .pill.online{border-color:rgba(16,185,129,.55);color:#6ee7b7}
 .pill.offline{border-color:rgba(244,63,94,.5);color:#fda4af}
 
@@ -169,9 +175,9 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
       <span class="brand-title">QuadPlay</span>
     </div>
     <div class="top-actions">
-      <span id="netStatusPill" class="pill online" onclick="UI.togglePlayMode()">🌐 ONLINE</span>
-      <button class="pill" onclick="UI.openLeaderboard()">🏆 Rank</button>
-      <button class="pill" onclick="UI.openSettings()">⚙️ Akun</button>
+      <button type="button" id="netStatusPill" class="pill online" onclick="UI.togglePlayMode()">🌐 ONLINE</button>
+      <button type="button" class="pill" onclick="UI.openLeaderboard()">🏆 Rank</button>
+      <button type="button" id="btnOpenSettings" class="pill" onclick="UI.openSettings()">⚙️ Akun</button>
     </div>
   </header>
 
