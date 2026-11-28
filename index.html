@@ -73,30 +73,51 @@ body.force-portrait .game-workspace{flex-direction:column!important}
 .game-card p{margin:0;font-size:.78rem;color:var(--muted);line-height:1.4}
 .game-meta{display:flex;justify-content:space-between;align-items:center;font-size:.74rem;margin-top:auto;padding-top:6px;border-top:1px solid rgba(255,255,255,.08)}
 
-/* WORKSPACE IN-GAME */
-.game-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:rgba(15,23,42,.85);border-radius:14px;border:1px solid var(--border);margin-bottom:8px;flex-wrap:wrap;flex-shrink:0}
-.game-workspace{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:0;overflow:hidden}
-.board-stage{position:relative;display:flex;align-items:center;justify-content:center;perspective:1100px;flex:1;min-height:0;width:100%}
-canvas.board3d{max-width:100%;max-height:100%;border-radius:18px;box-shadow:0 18px 40px rgba(0,0,0,.65),0 0 0 2px rgba(251,191,36,.35);touch-action:none;background:#0f172a}
-.side-panel{background:var(--glass);border:1px solid var(--border);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:220px;max-width:100%}
+/* WORKSPACE IN-GAME (PAPAN BESAR & JELAS) */
+#screenGame{padding:6px 8px}
+.game-header{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;background:rgba(15,23,42,.88);border-radius:12px;border:1px solid var(--border);margin-bottom:6px;flex-wrap:wrap;flex-shrink:0}
+.game-workspace{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:0;width:100%;overflow:hidden}
+.board-stage{position:relative;display:flex;align-items:center;justify-content:center;perspective:1100px;flex:1 1 auto;min-height:0;width:100%;height:100%;padding:2px}
+canvas.board3d{width:min(95vw,66vh);height:min(95vw,66vh);max-width:100%;max-height:100%;aspect-ratio:1/1;object-fit:contain;border-radius:18px;box-shadow:0 18px 40px rgba(0,0,0,.65),0 0 0 2.5px rgba(251,191,36,.42);touch-action:none;background:#0f172a}
+body.force-landscape canvas.board3d{width:min(82vh,64vw);height:min(82vh,64vw)}
 
-/* KARTU JENDERAL TABLE */
-.jend-arena{width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;background:radial-gradient(ellipse at center,#0f5132 0%,#062c1b 70%,#041a10 100%);border:3px solid #92400e;border-radius:22px;padding:10px;box-shadow:inset 0 0 60px rgba(0,0,0,.65),0 14px 32px rgba(0,0,0,.55);position:relative;overflow:hidden}
-.jend-opps{display:flex;justify-content:space-around;gap:8px;flex-wrap:wrap}
-.jend-seat{background:rgba(6,10,24,.78);border:1.5px solid rgba(251,191,36,.35);border-radius:14px;padding:6px 10px;text-align:center;min-width:105px;transition:.2s}
-.jend-seat.active-turn{border-color:#fbbf24;box-shadow:0 0 18px rgba(251,191,36,.7);transform:scale(1.04)}
-.jend-center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:110px}
-.played-pile{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap;min-height:84px;padding:8px 16px;border-radius:16px;background:rgba(0,0,0,.25);border:1px dashed rgba(251,191,36,.35)}
-.jend-controls{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin-bottom:6px}
-.hand-tray{display:flex;justify-content:center;align-items:flex-end;overflow-x:auto;padding:14px 8px 4px;min-height:108px;gap:0}
-.pcard{width:58px;height:84px;border-radius:10px;background:linear-gradient(160deg,#fff 0%,#e2e8f0 100%);border:2px solid #cbd5e1;color:#0f172a;display:flex;flex-direction:column;justify-content:space-between;padding:4px 5px;font-weight:900;cursor:pointer;position:relative;margin-left:-14px;box-shadow:-3px 4px 10px rgba(0,0,0,.45);transition:transform .16s,border-color .16s;flex-shrink:0}
-.pcard:first-child{margin-left:0}
+.side-panel{background:var(--glass);border:1px solid var(--border);border-radius:14px;padding:8px 10px;display:flex;flex-direction:column;gap:6px;width:100%;max-width:560px;flex-shrink:0}
+body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;overflow-y:auto}
+#snakeRoster,#ludoRoster{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}
+.side-panel .list-row{padding:5px 8px;margin-bottom:0;font-size:.76rem}
+#snakeDiceBox,#ludoDiceBox{font-size:1.7rem!important;line-height:1.1}
+
+/* KARTU JENDERAL TABLE (MEJA BESAR + SEMUA KARTU TERLIHAT + GAMBAR COURT CARD) */
+.jend-arena{width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;background:radial-gradient(ellipse at center,#0f5132 0%,#062c1b 70%,#041a10 100%);border:3px solid #92400e;border-radius:20px;padding:8px;box-shadow:inset 0 0 60px rgba(0,0,0,.65),0 14px 32px rgba(0,0,0,.55);position:relative;overflow:hidden;gap:6px}
+.jend-opps{display:flex;justify-content:space-around;gap:6px;flex-wrap:wrap;flex-shrink:0}
+.jend-seat{background:rgba(6,10,24,.8);border:1.5px solid rgba(251,191,36,.35);border-radius:12px;padding:5px 10px;text-align:center;min-width:98px;transition:.2s}
+.jend-seat.active-turn{border-color:#fbbf24;box-shadow:0 0 18px rgba(251,191,36,.75);transform:scale(1.04)}
+
+.jend-center{flex:1;min-height:0;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:6px}
+.table-all-cards{flex:1;min-height:100px;overflow-y:auto;display:flex;flex-wrap:wrap;align-content:flex-start;justify-content:center;gap:8px;padding:8px;border-radius:16px;background:rgba(0,0,0,.3);border:1.5px dashed rgba(251,191,36,.38)}
+.drop-group{display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 7px;border-radius:12px;background:rgba(15,23,42,.55);border:1px solid rgba(255,255,255,.15);opacity:.86}
+.drop-group.latest{background:rgba(217,119,6,.28);border:2px solid #fbbf24;box-shadow:0 0 16px rgba(251,191,36,.55);opacity:1;transform:scale(1.03)}
+.drop-meta{font-size:.66rem;font-weight:800;color:#fde68a;white-space:nowrap}
+.drop-cards{display:flex;align-items:center;gap:4px}
+
+.jend-controls{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;flex-shrink:0}
+.hand-tray{display:flex;justify-content:flex-start;align-items:flex-end;overflow-x:auto;padding:18px 10px 4px;min-height:124px;gap:0}
+.pcard{width:70px;height:104px;border-radius:11px;background:linear-gradient(160deg,#ffffff 0%,#f1f5f9 100%);border:2px solid #cbd5e1;color:#0f172a;display:flex;flex-direction:column;justify-content:space-between;padding:3px 4px;font-weight:900;cursor:pointer;position:relative;margin-left:-12px;box-shadow:-3px 4px 10px rgba(0,0,0,.48);transition:transform .16s,border-color .16s;flex-shrink:0;overflow:hidden}
+.pcard:first-child{margin-left:auto}
+.pcard:last-child{margin-right:auto}
 .pcard.red{color:#dc2626}
+.pcard.court-card{background:linear-gradient(160deg,#fffbeb 0%,#fef3c7 100%);border-color:#d97706}
 .pcard.joker-b{background:linear-gradient(145deg,#1e293b,#020617);color:#f8fafc;border-color:#94a3b8}
 .pcard.joker-r{background:linear-gradient(145deg,#991b1b,#450a0a);color:#fef08a;border-color:#fbbf24}
-.pcard.selected{transform:translateY(-18px) scale(1.06);border-color:#38bdf8;box-shadow:0 10px 22px rgba(56,189,248,.65);z-index:10}
+.pcard.selected{transform:translateY(-18px) scale(1.07);border-color:#38bdf8;box-shadow:0 10px 22px rgba(56,189,248,.68);z-index:10}
 .pcard.hint{border-color:#fbbf24;box-shadow:0 0 16px rgba(251,191,36,.95)}
-.pcard.mini{width:46px;height:68px;margin-left:0;font-size:.82rem;cursor:default}
+.pcard .c-top{font-size:.72rem;line-height:1;display:flex;align-items:center;justify-content:space-between;padding:0 1px}
+.pcard .c-bot{font-size:.66rem;line-height:1;text-align:right;opacity:.8;transform:rotate(180deg);padding:0 1px}
+.pcard .card-art-wrap{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:1px;overflow:hidden}
+.pcard .card-art-img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;border-radius:5px}
+.pcard.mini{width:52px;height:76px;margin-left:0!important;margin-right:0!important;cursor:default;padding:2px 3px}
+.pcard.mini .c-top{font-size:.62rem}
+.pcard.mini .c-bot{font-size:.56rem}
 
 /* MODALS & DRAWERS */
 .modal-bg{position:fixed;inset:0;background:rgba(3,7,18,.82);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:100;padding:14px}
@@ -907,42 +928,40 @@ const DamGame = {
     cv.addEventListener('pointerdown', e => this.onClick(e));
     this.draw(); this.updateHud();
   },
-  getMovesFor(board, r, c, onlyCapture = false) {
-    const p = board[r][c]; if (!p) return [];
-    const owner = p > 0 ? 1 : -1;
-    const isKing = Math.abs(p) === 2;
-    const moves = [];
-    for (const [dr, dc] of this.DIRS) {
-      if (!this.canEdge(r, c, dr, dc)) continue;
-      if (!isKing) {
-        // Bidak biasa: maju (Biru dr=-1, Merah dr=+1), menyamping (dr=0), serong maju. Tidak mundur!
-        const forward = owner === 1 ? -1 : 1;
-        if (dr === -forward) continue;
-        const nr = r + dr, nc = c + dc;
-        if (!onlyCapture && board[nr][nc] === 0) {
-          moves.push({ fr: r, fc: c, tr: nr, tc: nc, cap: null });
+  execMove(m) {
+    const p = this.board[m.fr][m.fc];
+    this.board[m.fr][m.fc] = 0;
+    this.board[m.tr][m.tc] = p;
+    if (m.cap) { this.board[m.cap[0]][m.cap[1]] = 0; SFX.capture(); } else SFX.move();
+    // Promosi Raja
+    if (p === 1 && m.tr === 0) { this.board[m.tr][m.tc] = 2; UI.toast('👑 Bidak Biru naik jadi RAJA!'); }
+    if (p === -1 && m.tr === 4) { this.board[m.tr][m.tc] = -2; UI.toast('👑 Bidak Merah naik jadi RAJA!'); }
+
+    // Cek rantai makan lebih dari 1 bidak (Pemain & AI)
+    if (m.cap) {
+      const moreCaps = this.getMovesFor(this.board, m.tr, m.tc, true);
+      if (moreCaps.length > 0) {
+        if (!this.online && this.turn === -1) {
+          // AI otomatis melanjutkan makan berantai jika masih ada target
+          this.draw();
+          this.updateHud();
+          setTimeout(() => {
+            if (!this.over) this.execMove(moreCaps[Math.floor(Math.random() * moreCaps.length)]);
+          }, 420);
+          return;
         }
-        if (board[nr][nc] * owner < 0 && this.canEdge(nr, nc, dr, dc)) {
-          const jr = nr + dr, jc = nc + dc;
-          if (board[jr][jc] === 0) moves.push({ fr: r, fc: c, tr: jr, tc: jc, cap: [nr, nc] });
-        }
-      } else {
-        // RAJA (Flying King): meluncur & makan jarak jauh dalam satu garis lurus terhubung
-        let cr = r, cc = c, enemy = null;
-        while (this.canEdge(cr, cc, dr, dc)) {
-          cr += dr; cc += dc;
-          const v = board[cr][cc];
-          if (v === 0) {
-            if (!enemy && !onlyCapture) moves.push({ fr: r, fc: c, tr: cr, tc: cc, cap: null });
-            else if (enemy) moves.push({ fr: r, fc: c, tr: cr, tc: cc, cap: enemy });
-          } else if (v * owner < 0) {
-            if (enemy) break;
-            enemy = [cr, cc];
-          } else break;
-        }
+        // Pemain bebas lanjut makan (klik lingkaran merah) atau berhenti (klik Selesai Giliran)
+        this.chainPiece = [m.tr, m.tc];
+        this.selected = [m.tr, m.tc];
+        this.validMoves = moreCaps;
+        document.getElementById('damStopChainBtn').style.display = 'inline-flex';
+        UI.toast('🔥 Bisa makan lagi! Klik lingkaran merah untuk makan berantai.');
+        this.draw();
+        this.syncIfHost();
+        return;
       }
     }
-    return moves;
+    this.finishChain();
   },
   getAllMoves(board, side) {
     const all = [];
@@ -1502,7 +1521,7 @@ const JenderalGame = {
   TRIS_RANK:   { 2:1, 3:2, 4:3, 5:4, 6:5, 7:6, 8:7, 9:8, 10:9, 11:10, 12:11, 13:12, 14:13 },
   players: [], turn: 0, phase: 'PLAY', // OPENING_TRIS | PLAY
   openingDecided: [], openingDrops: [],
-  tableCombo: null, lastPlayIdx: -1, passedCount: 0,
+  tableCombo: null, tableHistory: [], lastPlayIdx: -1, passedCount: 0,
   selectedIds: [], hintIds: [], mustPlayCardId: null,
   over: false, online: false, cardCount: 10,
 
@@ -1545,7 +1564,7 @@ const JenderalGame = {
     for (let i = 0; i < dealTotal; i++) this.players[i % n].hand.push(deck[i]);
     this.players.forEach(p => this.sortHand(p.hand));
 
-    this.tableCombo = null; this.lastPlayIdx = -1; this.passedCount = 0;
+    this.tableCombo = null; this.tableHistory = []; this.lastPlayIdx = -1; this.passedCount = 0;
     this.selectedIds = []; this.hintIds = []; this.mustPlayCardId = null; this.over = false;
 
     // Cek Ronde 1 (Permainan Pertama) vs Ronde 2+
@@ -1657,8 +1676,25 @@ const JenderalGame = {
         const drop = trises[0];
         p.hand = p.hand.filter(c => !drop.includes(c));
         this.openingDrops.push({ idx, rank: this.TRIS_RANK[drop[0].val], cards: drop });
+        this.tableHistory.push({ player: p.name, type: 'TRIS Pembuka', cards: drop.slice() });
       }
     });
+    this.checkOpeningDone();
+  },
+  humanOpeningAction(dropTris) {
+    const seat = this.mySeat();
+    if (this.openingDecided[seat]) return;
+    if (dropTris) {
+      const me = this.players[seat];
+      const chosen = me.hand.filter(c => this.selectedIds.includes(c.id));
+      const cl = this.classify(chosen);
+      if (!cl || cl.type !== 'TRIS') return UI.toast('Pilih tepat 3 kartu sama (Tris) atau klik tombol Cek Tris!');
+      me.hand = me.hand.filter(c => !this.selectedIds.includes(c.id));
+      this.openingDrops.push({ idx: seat, rank: cl.rank, cards: chosen });
+      this.tableHistory.push({ player: me.name, type: 'TRIS Pembuka', cards: chosen.slice() });
+      this.selectedIds = []; SFX.card();
+    }
+    this.openingDecided[seat] = true;
     this.checkOpeningDone();
   },
   humanOpeningAction(dropTris) {
@@ -1741,7 +1777,8 @@ const JenderalGame = {
     const ids = new Set(cards.map(c => c.id));
     p.hand = p.hand.filter(c => !ids.has(c.id));
     this.tableCombo = combo;
-    this.lastPlayIdx = seat;
+  this.tableHistory.push({ player: p.name, type: combo.type, cards: cards.slice() });
+  this.lastPlayIdx = seat;
     this.passedCount = 0;
     this.mustPlayCardId = null;
     this.selectedIds = []; this.hintIds = [];
@@ -1821,28 +1858,156 @@ const JenderalGame = {
     const pick = candidates[0];
     this.execPlay(seat, pick.cards, pick.combo);
   },
+  _artCache: {},
+  getCardImageUri(c) {
+    const isRed = this.isRed(c);
+    const key = `${c.val}_${isRed ? 'R' : 'B'}_${c.suit}`;
+    if (this._artCache[key]) return this._artCache[key];
+
+    const mainCol = isRed ? '#dc2626' : '#1e293b';
+    const accCol = isRed ? '#fbbf24' : '#38bdf8';
+    const robeCol = isRed ? '#b91c1c' : '#1e3a8a';
+    const bg1 = isRed ? '#fff1f2' : '#f1f5f9';
+    const bg2 = isRed ? '#ffe4e6' : '#e2e8f0';
+    let svg = '';
+
+    if (c.val === 11) {
+      // JACK — Pangeran / Kesatria bertopi bulu & tombak
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 106">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs>
+        <rect x="2" y="2" width="76" height="102" rx="7" fill="url(#g)" stroke="#d97706" stroke-width="2.5"/>
+        <path d="M58 14 C72 10 73 24 62 27" fill="none" stroke="${mainCol}" stroke-width="4" stroke-linecap="round"/>
+        <path d="M22 30 Q40 12 58 30 Z" fill="${robeCol}" stroke="#f59e0b" stroke-width="2"/>
+        <rect x="21" y="29" width="38" height="6" rx="3" fill="#f59e0b"/>
+        <circle cx="40" cy="46" r="13" fill="#fde68a" stroke="#92400e" stroke-width="1.5"/>
+        <circle cx="35" cy="44" r="1.8" fill="#1e293b"/><circle cx="45" cy="44" r="1.8" fill="#1e293b"/>
+        <path d="M36 51 Q40 54 44 51" fill="none" stroke="#92400e" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M16 86 C18 62 28 58 40 58 C52 58 62 62 64 86 Z" fill="${robeCol}" stroke="#f59e0b" stroke-width="2"/>
+        <path d="M32 59 L40 72 L48 59" fill="#fbbf24"/>
+        <line x1="65" y1="18" x2="65" y2="86" stroke="#78350f" stroke-width="3"/>
+        <polygon points="65,10 59,23 71,23" fill="#94a3b8" stroke="#334155" stroke-width="1.2"/>
+        <text x="15" y="23" font-size="14" fill="${mainCol}" font-family="serif">${c.suit}</text>
+        <rect x="10" y="84" width="60" height="15" rx="4" fill="${mainCol}"/>
+        <text x="40" y="95" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff" font-family="sans-serif">JACK</text>
+      </svg>`;
+    } else if (c.val === 12) {
+      // QUEEN — Ratu bermahkota emas & mawar
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 106">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs>
+        <rect x="2" y="2" width="76" height="102" rx="7" fill="url(#g)" stroke="#d97706" stroke-width="2.5"/>
+        <path d="M22 45 C18 62 22 72 28 74 L52 74 C58 72 62 62 58 45 C56 30 24 30 22 45 Z" fill="#78350f"/>
+        <polygon points="24,31 28,15 35,25 40,12 45,25 52,15 56,31" fill="#fbbf24" stroke="#b45309" stroke-width="1.6"/>
+        <circle cx="40" cy="14" r="2.2" fill="${mainCol}"/>
+        <circle cx="40" cy="46" r="12.5" fill="#fef3c7" stroke="#92400e" stroke-width="1.4"/>
+        <circle cx="35.5" cy="44" r="1.7" fill="#1e293b"/><circle cx="44.5" cy="44" r="1.7" fill="#1e293b"/>
+        <path d="M36 51 Q40 54.5 44 51" fill="none" stroke="#e11d48" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M16 86 C18 63 29 58 40 58 C51 58 62 63 64 86 Z" fill="${robeCol}" stroke="#fbbf24" stroke-width="2"/>
+        <path d="M30 61 Q40 68 50 61" fill="none" stroke="#fde047" stroke-width="2.4"/>
+        <circle cx="61" cy="58" r="7" fill="#f43f5e" stroke="#881337" stroke-width="1.4"/>
+        <circle cx="61" cy="58" r="3" fill="#fda4af"/>
+        <line x1="61" y1="65" x2="58" y2="82" stroke="#16a34a" stroke-width="2.5"/>
+        <text x="14" y="23" font-size="14" fill="${mainCol}" font-family="serif">${c.suit}</text>
+        <rect x="10" y="84" width="60" height="15" rx="4" fill="${mainCol}"/>
+        <text x="40" y="95" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff" font-family="sans-serif">QUEEN</text>
+      </svg>`;
+    } else if (c.val === 13) {
+      // KING — Raja bermahkota besar, janggut & pedang kerajaan
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 106">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient></defs>
+        <rect x="2" y="2" width="76" height="102" rx="7" fill="url(#g)" stroke="#d97706" stroke-width="2.5"/>
+        <polygon points="21,31 24,13 33,23 40,10 47,23 56,13 59,31" fill="#f59e0b" stroke="#92400e" stroke-width="1.8"/>
+        <rect x="21" y="28" width="38" height="5" fill="#fde047" stroke="#92400e" stroke-width="1.2"/>
+        <circle cx="40" cy="45" r="13" fill="#fde68a" stroke="#92400e" stroke-width="1.4"/>
+        <path d="M28 48 C29 61 51 61 52 48 C48 53 32 53 28 48 Z" fill="#cbd5e1" stroke="#475569" stroke-width="1.2"/>
+        <path d="M33 49 Q40 46 47 49" fill="none" stroke="#475569" stroke-width="2"/>
+        <circle cx="35" cy="42" r="1.8" fill="#0f172a"/><circle cx="45" cy="42" r="1.8" fill="#0f172a"/>
+        <path d="M14 86 C16 61 28 57 40 57 C52 57 64 61 66 86 Z" fill="${robeCol}" stroke="#fbbf24" stroke-width="2.2"/>
+        <rect x="35" y="58" width="10" height="26" fill="#f8fafc"/>
+        <line x1="65" y1="16" x2="65" y2="78" stroke="#cbd5e1" stroke-width="4" stroke-linecap="round"/>
+        <line x1="57" y1="64" x2="73" y2="64" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="65" cy="79" r="3.5" fill="#fbbf24"/>
+        <text x="13" y="23" font-size="14" fill="${mainCol}" font-family="serif">${c.suit}</text>
+        <rect x="10" y="84" width="60" height="15" rx="4" fill="${mainCol}"/>
+        <text x="40" y="95" text-anchor="middle" font-size="10" font-weight="bold" fill="#fff" font-family="sans-serif">KING</text>
+      </svg>`;
+    } else if (c.val === 98 || c.val === 99) {
+      // JOKER MERAH (99) & JOKER HITAM (98) — Badut Istana (Jester) 3 Lonceng
+      const jBg1 = c.val === 99 ? '#7f1d1d' : '#1e293b';
+      const jBg2 = c.val === 99 ? '#450a0a' : '#020617';
+      const hatL = c.val === 99 ? '#ef4444' : '#334155';
+      const hatM = c.val === 99 ? '#fbbf24' : '#38bdf8';
+      const hatR = c.val === 99 ? '#f97316' : '#6366f1';
+      const bell = c.val === 99 ? '#fde047' : '#e2e8f0';
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 106">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${jBg1}"/><stop offset="100%" stop-color="${jBg2}"/></linearGradient></defs>
+        <rect x="2" y="2" width="76" height="102" rx="7" fill="url(#g)" stroke="${bell}" stroke-width="2.5"/>
+        <path d="M40 34 C28 16 14 14 10 26 C18 26 24 31 28 38 Z" fill="${hatL}" stroke="${bell}" stroke-width="1.4"/>
+        <path d="M40 34 C34 14 40 8 40 8 C40 8 46 14 40 34 Z" fill="${hatM}" stroke="${bell}" stroke-width="1.4"/>
+        <path d="M40 34 C52 16 66 14 70 26 C62 26 56 31 52 38 Z" fill="${hatR}" stroke="${bell}" stroke-width="1.4"/>
+        <circle cx="10" cy="27" r="4" fill="${bell}"/><circle cx="40" cy="10" r="4" fill="${bell}"/><circle cx="70" cy="27" r="4" fill="${bell}"/>
+        <circle cx="40" cy="48" r="14" fill="#f8fafc" stroke="${bell}" stroke-width="1.6"/>
+        <polygon points="33,43 37,46 33,49" fill="${hatL}"/><polygon points="47,43 43,46 47,49" fill="${hatR}"/>
+        <path d="M31 53 Q40 61 49 53" fill="none" stroke="${c.val===99?'#dc2626':'#0f172a'}" stroke-width="2.5" stroke-linecap="round"/>
+        <polygon points="16,74 28,62 40,74 52,62 64,74 58,84 22,84" fill="${hatM}" stroke="${bell}" stroke-width="1.5"/>
+        <rect x="8" y="84" width="64" height="16" rx="4" fill="${bell}"/>
+        <text x="40" y="95.5" text-anchor="middle" font-size="10" font-weight="900" fill="${jBg2}" font-family="sans-serif">JOKER</text>
+      </svg>`;
+    }
+
+    const uri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    this._artCache[key] = uri;
+    return uri;
+  },
   cardHtml(c, clickable, mini = false) {
-    const cls = ['pcard', mini ? 'mini' : '', this.isRed(c) ? 'red' : '', c.val === 98 ? 'joker-b' : '', c.val === 99 ? 'joker-r' : '',
-      !mini && this.selectedIds.includes(c.id) ? 'selected' : '', !mini && this.hintIds.includes(c.id) ? 'hint' : ''].join(' ');
+    const isCourt = c.val >= 11 && c.val <= 13;
+    const isJk = this.isJoker(c);
+    const cls = [
+      'pcard', mini ? 'mini' : '',
+      this.isRed(c) ? 'red' : '',
+      isCourt ? 'court-card' : '',
+      c.val === 98 ? 'joker-b' : '',
+      c.val === 99 ? 'joker-r' : '',
+      !mini && this.selectedIds.includes(c.id) ? 'selected' : '',
+      !mini && this.hintIds.includes(c.id) ? 'hint' : ''
+    ].join(' ');
     const act = clickable ? `onclick="JenderalGame.toggleSelect('${c.id}')"` : '';
-    const mid = this.isJoker(c) ? '🃏' : c.suit;
+    const cornerLbl = isJk ? 'JK' : this.lbl(c.val);
+    const cornerSuit = isJk ? (c.val === 99 ? '♥♦' : '♠♣') : c.suit;
+
+    let centerHtml = '';
+    if (isCourt || isJk) {
+      const altName = isJk ? (c.val === 99 ? 'Joker Merah' : 'Joker Hitam') : ({ 11: 'Jack', 12: 'Queen', 13: 'King' }[c.val]);
+      centerHtml = `<div class="card-art-wrap"><img class="card-art-img" src="${this.getCardImageUri(c)}" alt="${altName}" draggable="false"></div>`;
+    } else {
+      const sz = mini ? (c.val === 14 ? '1.35rem' : '1.15rem') : (c.val === 14 ? '1.9rem' : '1.55rem');
+      centerHtml = `<div class="card-art-wrap" style="font-size:${sz};line-height:1">${c.suit}</div>`;
+    }
+
     return `<div class="${cls}" ${act}>
-      <div style="font-size:.78rem;line-height:1">${this.lbl(c.val)}<br>${this.isJoker(c)?'':c.suit}</div>
-      <div style="text-align:center;font-size:${mini?'1rem':'1.35rem'}">${mid}</div>
-      <div style="font-size:.72rem;text-align:right;opacity:.75">${this.lbl(c.val)}</div>
+      <div class="c-top"><span>${cornerLbl}</span><span>${cornerSuit}</span></div>
+      ${centerHtml}
+      <div class="c-bot">${cornerLbl}${isJk ? '' : cornerSuit}</div>
     </div>`;
   },
   render() {
     const meIdx = this.mySeat(), n = this.players.length;
     document.getElementById('arenaTurnInfo').textContent = this.phase === 'OPENING_TRIS'
       ? '🔥 Fase Tris Pembuka' : `➡️ Giliran: ${this.players[this.turn]?.name || ''}`;
-    // Urutan lawan searah ke kanan
     const opps = [];
     for (let k = 1; k < n; k++) opps.push({ idx: (meIdx + k) % n, p: this.players[(meIdx + k) % n], dir: k === 1 ? '➡️ Kanan' : '' });
     const me = this.players[meIdx];
-    const pileHtml = this.tableCombo
-      ? this.tableCombo.cards.map(c => this.cardHtml(c, false, true)).join('')
-      : `<span class="small-muted">${this.phase === 'OPENING_TRIS' ? 'Pilih Tris untuk dibuka atau Lewat' : 'Meja Kosong — Bebas Jatuhkan Kartu!'}</span>`;
+
+    const totalDropped = this.tableHistory.reduce((sum, g) => sum + g.cards.length, 0);
+    const historyHtml = this.tableHistory.length
+      ? this.tableHistory.map((g, i) => {
+          const isActiveTarget = (i === this.tableHistory.length - 1) && this.tableCombo !== null;
+          return `
+            <div class="drop-group ${isActiveTarget ? 'latest' : ''}">
+              <div class="drop-meta">${isActiveTarget ? '🔥 ' : ''}${g.player} • ${g.type}</div>
+              <div class="drop-cards">${g.cards.map(c => this.cardHtml(c, false, true)).join('')}</div>
+            </div>`;
+        }).join('')
+      : `<span class="small-muted" style="align-self:center">${this.phase === 'OPENING_TRIS' ? 'Pilih Tris untuk dibuka atau Lewat' : 'Meja Kosong — Bebas Jatuhkan Kartu!'}</span>`;
 
     const openingBtns = this.phase === 'OPENING_TRIS'
       ? `<button class="btn3d gold sm" onclick="JenderalGame.humanOpeningAction(true)">🔥 Jatuhkan Tris</button>
@@ -1860,10 +2025,13 @@ const JenderalGame = {
             </div>`).join('')}
         </div>
         <div class="jend-center">
-          <div class="small-muted" style="color:#fde68a;font-weight:700">
-            ${this.tableCombo ? `Di Meja: ${this.tableCombo.type} (${this.players[this.lastPlayIdx]?.name})` : 'Arah Permainan ➔ Kanan'}
+          <div class="flex-between" style="padding:0 4px">
+            <span class="small-muted" style="color:#fde68a;font-weight:700">
+              ${this.tableCombo ? `🔥 Lawan: ${this.tableCombo.type} (${this.players[this.lastPlayIdx]?.name})` : '✨ Meja Terbuka — Arah ➔ Kanan'}
+            </span>
+            <span class="small-muted" style="color:#6ee7b7;font-weight:700">Di Meja: ${totalDropped} Kartu</span>
           </div>
-          <div class="played-pile">${pileHtml}</div>
+          <div class="table-all-cards" id="jendTableAll">${historyHtml}</div>
           <div class="jend-controls">
             <button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS')">🔍 Tris</button>
             <button class="btn3d purple sm" onclick="JenderalGame.identify('TANGGA')">🔍 Tangga</button>
@@ -1879,10 +2047,20 @@ const JenderalGame = {
           <div class="hand-tray">${me.hand.map(c => this.cardHtml(c, true, false)).join('')}</div>
         </div>
       </div>`;
+
+    const tbl = document.getElementById('jendTableAll');
+    if (tbl) tbl.scrollTop = tbl.scrollHeight;
   },
   syncIfHost() {
     if (this.online && State.isHost) {
-      Net.broadcast({ type: 'STATE', payload: { players: this.players, turn: this.turn, phase: this.phase, tableCombo: this.tableCombo, lastPlayIdx: this.lastPlayIdx, passedCount: this.passedCount, over: this.over } });
+      Net.broadcast({
+        type: 'STATE',
+        payload: {
+          players: this.players, turn: this.turn, phase: this.phase,
+          tableCombo: this.tableCombo, tableHistory: this.tableHistory,
+          lastPlayIdx: this.lastPlayIdx, passedCount: this.passedCount, over: this.over
+        }
+      });
     }
   },
   applySnapshot(s) { Object.assign(this, s); this.render(); }
