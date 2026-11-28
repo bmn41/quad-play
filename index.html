@@ -126,7 +126,7 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
 .pcard.mini .c-bot{font-size:.56rem}
 
 /* MODALS & DRAWERS */
-.modal-bg{position:fixed;inset:0;background:rgba(3,7,18,.82);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:100;padding:14px}
+.modal-bg{position:fixed;top:0;right:0;bottom:0;left:0;background:rgba(3,7,18,.82);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:9999;padding:14px}
 .modal-bg.open{display:flex}
 .modal-card{width:100%;max-width:460px;max-height:88vh;overflow-y:auto;background:linear-gradient(165deg,#17234a,#0c132b);border:1px solid rgba(56,189,248,.35);border-radius:22px;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.75)}
 .modal-card h2{margin:0 0 12px;font-family:var(--font-logo);font-size:1.15rem;color:#38bdf8}
@@ -184,7 +184,7 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
   <!-- LOBBY SCREEN -->
   <main id="screenLobby" class="screen active">
     <section class="hero-banner">
-      <div class="profile-strip">
+      <div class="profile-strip" id="btnProfileSettings" style="cursor:pointer" onclick="UI.openSettings()">
         <div id="lobbyAvatar" class="avatar3d" style="background:#38bdf8">Q</div>
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -195,11 +195,11 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button class="btn3d emerald sm" onclick="UI.openOnlineHub()">🤝 Undang / Radar 2 KM</button>
-        <button class="btn3d gold sm" onclick="UI.openLeaderboard()">🏆 Leaderboard</button>
+        <button type="button" class="btn3d emerald sm" onclick="UI.openOnlineHub()">🤝 Undang / Radar 2 KM</button>
+        <button type="button" class="btn3d gold sm" onclick="UI.openLeaderboard()">🏆 Leaderboard</button>
+        <button type="button" id="btnHeroSettings" class="btn3d dark sm" onclick="UI.openSettings()">⚙️ Akun</button>
       </div>
     </section>
-
     <section class="mode-bar">
       <div class="seg-group">
         <button class="seg-btn active" id="modeBtnOnline" onclick="UI.setMode('online')">🌐 Online (Teman + Chat/Voice)</button>
@@ -535,8 +535,20 @@ const UI = {
     box.appendChild(el);
     setTimeout(() => el.remove(), 3000);
   },
-  openModal(id) { document.getElementById(id).classList.add('open'); SFX.click(); },
-  closeModal(id) { document.getElementById(id).classList.remove('open'); SFX.click(); },
+  openModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return this.toast('⚠️ Modal ' + id + ' tidak ditemukan!');
+    el.classList.add('open');
+    el.style.display = 'flex';
+    SFX.click();
+  },
+  closeModal(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('open');
+    el.style.display = 'none';
+    SFX.click();
+  },
   showScreen(id) {
     document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
     document.getElementById(id).classList.add('active');
@@ -2359,6 +2371,9 @@ const App = {
   }
 };
 
+window.addEventListener('error', (e) => {
+  try { UI.toast('⚠️ Error: ' + e.message); } catch (_) {}
+});
 document.addEventListener('DOMContentLoaded', () => App.init());
 </script>
 </body>
