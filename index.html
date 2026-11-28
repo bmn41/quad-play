@@ -1,1 +1,2068 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no,viewport-fit=cover">
+<title>QuadPlay — 3D Arena Board &amp; Card</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+<style>
+:root{
+  --bg:#060a18;--bg2:#0e1630;--card:#131d3d;--glass:rgba(20,30,66,.78);
+  --cyan:#38bdf8;--blue:#3b82f6;--gold:#fbbf24;--rose:#f43f5e;--emerald:#10b981;--purple:#a855f7;
+  --text:#f1f5f9;--muted:#94a3b8;--border:rgba(148,163,184,.2);
+  --font-logo:'Orbitron',system-ui,sans-serif;--font-ui:'Plus Jakarta Sans',system-ui,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:radial-gradient(circle at 20% 0%,#172554 0%,#060a18 65%);color:var(--text);font-family:var(--font-ui)}
+body.force-landscape #appShell{display:flex;flex-direction:column}
+body.force-landscape .game-workspace{flex-direction:row!important;align-items:stretch!important}
+body.force-portrait .game-workspace{flex-direction:column!important}
 
+#appShell{width:100%;height:100%;display:flex;flex-direction:column;position:relative;overflow:hidden}
+/* TOPBAR 3D */
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:linear-gradient(180deg,rgba(19,29,61,.96),rgba(10,16,38,.92));border-bottom:1px solid rgba(56,189,248,.25);box-shadow:0 6px 24px rgba(0,0,0,.45);z-index:30;gap:8px;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:8px;cursor:pointer}
+.brand-title{font-family:var(--font-logo);font-weight:900;font-size:1.2rem;letter-spacing:1.5px;background:linear-gradient(135deg,#fff 0%,#38bdf8 45%,#fbbf24 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 2px 8px rgba(56,189,248,.45))}
+.top-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border-radius:999px;background:rgba(15,23,42,.85);border:1px solid var(--border);font-size:.76rem;font-weight:700;cursor:pointer;color:var(--text);transition:.15s}
+.pill:active{transform:translateY(2px)}
+.pill.online{border-color:rgba(16,185,129,.55);color:#6ee7b7}
+.pill.offline{border-color:rgba(244,63,94,.5);color:#fda4af}
+
+/* 3D BUTTONS */
+.btn3d{border:none;border-radius:14px;padding:10px 16px;font-family:var(--font-ui);font-weight:800;font-size:.86rem;color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:transform .12s,box-shadow .12s,filter .12s;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.btn3d.primary{background:linear-gradient(180deg,#38bdf8,#0284c7);box-shadow:0 5px 0 #0369a1,0 8px 18px rgba(2,132,199,.45)}
+.btn3d.gold{background:linear-gradient(180deg,#fcd34d,#d97706);box-shadow:0 5px 0 #92400e,0 8px 18px rgba(217,119,6,.45);color:#1e1b09;text-shadow:none}
+.btn3d.emerald{background:linear-gradient(180deg,#34d399,#059669);box-shadow:0 5px 0 #065f46,0 8px 18px rgba(5,150,105,.4)}
+.btn3d.rose{background:linear-gradient(180deg,#fb7185,#e11d48);box-shadow:0 5px 0 #9f1239,0 8px 18px rgba(225,29,72,.4)}
+.btn3d.purple{background:linear-gradient(180deg,#c084fc,#7e22ce);box-shadow:0 5px 0 #581c87,0 8px 18px rgba(126,34,206,.4)}
+.btn3d.dark{background:linear-gradient(180deg,#334155,#1e293b);box-shadow:0 4px 0 #0f172a;border:1px solid var(--border)}
+.btn3d:active{transform:translateY(4px);box-shadow:0 1px 0 #0f172a}
+.btn3d:disabled{opacity:.45;pointer-events:none}
+.btn3d.sm{padding:6px 11px;font-size:.76rem;border-radius:10px;box-shadow:0 3px 0 rgba(0,0,0,.45)}
+
+/* SCREENS */
+.screen{display:none;flex:1;overflow-y:auto;overflow-x:hidden;padding:14px;position:relative}
+.screen.active{display:flex;flex-direction:column}
+
+/* LOBBY HERO & 3D GAME CARDS */
+.hero-banner{background:linear-gradient(135deg,rgba(30,58,138,.75),rgba(88,28,135,.55));border:1px solid rgba(56,189,248,.35);border-radius:20px;padding:14px 16px;margin-bottom:14px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 14px 32px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.18)}
+.profile-strip{display:flex;align-items:center;gap:12px}
+.avatar3d{width:48px;height:48px;border-radius:16px;display:flex;align-items:center;justify-content:center;font-family:var(--font-logo);font-size:1.3rem;font-weight:900;box-shadow:0 6px 0 rgba(0,0,0,.45),inset 0 2px 4px rgba(255,255,255,.4);color:#fff}
+.rank-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:.72rem;font-weight:800;letter-spacing:.4px;box-shadow:inset 0 1px 0 rgba(255,255,255,.35)}
+.rk-Bronze{background:linear-gradient(135deg,#b45309,#78350f);color:#fde68a}
+.rk-Silver{background:linear-gradient(135deg,#cbd5e1,#64748b);color:#0f172a}
+.rk-Gold{background:linear-gradient(135deg,#fde047,#ca8a04);color:#422006}
+.rk-Platinum{background:linear-gradient(135deg,#67e8f9,#0284c7);color:#082f49}
+.rk-Diamond{background:linear-gradient(135deg,#e879f9,#6366f1);color:#fff}
+.rk-TheKing{background:linear-gradient(135deg,#fde047,#f97316,#ef4444);color:#fff;box-shadow:0 0 14px rgba(251,191,36,.75)}
+
+.mode-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:var(--glass);padding:10px 12px;border-radius:16px;border:1px solid var(--border);margin-bottom:14px}
+.seg-group{display:inline-flex;background:#090f24;border-radius:12px;padding:3px;border:1px solid var(--border)}
+.seg-btn{border:none;background:transparent;color:var(--muted);padding:7px 12px;border-radius:9px;font-weight:800;font-size:.78rem;cursor:pointer;transition:.15s}
+.seg-btn.active{background:linear-gradient(180deg,#38bdf8,#2563eb);color:#fff;box-shadow:0 3px 10px rgba(37,99,235,.5)}
+
+.games-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-bottom:16px}
+.game-card{position:relative;background:linear-gradient(160deg,#1a2752 0%,#0d1530 100%);border:1px solid rgba(56,189,248,.28);border-radius:22px;padding:16px;cursor:pointer;transition:transform .2s,box-shadow .2s;box-shadow:0 10px 0 #070d20,0 18px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.15);display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.game-card:hover{transform:translateY(-4px);box-shadow:0 14px 0 #070d20,0 24px 36px rgba(56,189,248,.25)}
+.game-card:active{transform:translateY(3px)}
+.game-art{height:110px;border-radius:16px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;box-shadow:inset 0 0 24px rgba(0,0,0,.45)}
+.game-card h3{margin:0;font-family:var(--font-logo);font-size:1.05rem;letter-spacing:.6px}
+.game-card p{margin:0;font-size:.78rem;color:var(--muted);line-height:1.4}
+.game-meta{display:flex;justify-content:space-between;align-items:center;font-size:.74rem;margin-top:auto;padding-top:6px;border-top:1px solid rgba(255,255,255,.08)}
+
+/* WORKSPACE IN-GAME */
+.game-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:rgba(15,23,42,.85);border-radius:14px;border:1px solid var(--border);margin-bottom:8px;flex-wrap:wrap;flex-shrink:0}
+.game-workspace{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:0;overflow:hidden}
+.board-stage{position:relative;display:flex;align-items:center;justify-content:center;perspective:1100px;flex:1;min-height:0;width:100%}
+canvas.board3d{max-width:100%;max-height:100%;border-radius:18px;box-shadow:0 18px 40px rgba(0,0,0,.65),0 0 0 2px rgba(251,191,36,.35);touch-action:none;background:#0f172a}
+.side-panel{background:var(--glass);border:1px solid var(--border);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:220px;max-width:100%}
+
+/* KARTU JENDERAL TABLE */
+.jend-arena{width:100%;height:100%;display:flex;flex-direction:column;justify-content:space-between;background:radial-gradient(ellipse at center,#0f5132 0%,#062c1b 70%,#041a10 100%);border:3px solid #92400e;border-radius:22px;padding:10px;box-shadow:inset 0 0 60px rgba(0,0,0,.65),0 14px 32px rgba(0,0,0,.55);position:relative;overflow:hidden}
+.jend-opps{display:flex;justify-content:space-around;gap:8px;flex-wrap:wrap}
+.jend-seat{background:rgba(6,10,24,.78);border:1.5px solid rgba(251,191,36,.35);border-radius:14px;padding:6px 10px;text-align:center;min-width:105px;transition:.2s}
+.jend-seat.active-turn{border-color:#fbbf24;box-shadow:0 0 18px rgba(251,191,36,.7);transform:scale(1.04)}
+.jend-center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:110px}
+.played-pile{display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap;min-height:84px;padding:8px 16px;border-radius:16px;background:rgba(0,0,0,.25);border:1px dashed rgba(251,191,36,.35)}
+.jend-controls{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center;margin-bottom:6px}
+.hand-tray{display:flex;justify-content:center;align-items:flex-end;overflow-x:auto;padding:14px 8px 4px;min-height:108px;gap:0}
+.pcard{width:58px;height:84px;border-radius:10px;background:linear-gradient(160deg,#fff 0%,#e2e8f0 100%);border:2px solid #cbd5e1;color:#0f172a;display:flex;flex-direction:column;justify-content:space-between;padding:4px 5px;font-weight:900;cursor:pointer;position:relative;margin-left:-14px;box-shadow:-3px 4px 10px rgba(0,0,0,.45);transition:transform .16s,border-color .16s;flex-shrink:0}
+.pcard:first-child{margin-left:0}
+.pcard.red{color:#dc2626}
+.pcard.joker-b{background:linear-gradient(145deg,#1e293b,#020617);color:#f8fafc;border-color:#94a3b8}
+.pcard.joker-r{background:linear-gradient(145deg,#991b1b,#450a0a);color:#fef08a;border-color:#fbbf24}
+.pcard.selected{transform:translateY(-18px) scale(1.06);border-color:#38bdf8;box-shadow:0 10px 22px rgba(56,189,248,.65);z-index:10}
+.pcard.hint{border-color:#fbbf24;box-shadow:0 0 16px rgba(251,191,36,.95)}
+.pcard.mini{width:46px;height:68px;margin-left:0;font-size:.82rem;cursor:default}
+
+/* MODALS & DRAWERS */
+.modal-bg{position:fixed;inset:0;background:rgba(3,7,18,.82);backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:100;padding:14px}
+.modal-bg.open{display:flex}
+.modal-card{width:100%;max-width:460px;max-height:88vh;overflow-y:auto;background:linear-gradient(165deg,#17234a,#0c132b);border:1px solid rgba(56,189,248,.35);border-radius:22px;padding:20px;box-shadow:0 24px 60px rgba(0,0,0,.75)}
+.modal-card h2{margin:0 0 12px;font-family:var(--font-logo);font-size:1.15rem;color:#38bdf8}
+.inp{width:100%;padding:11px 13px;border-radius:12px;border:1.5px solid var(--border);background:#080e22;color:#fff;font-size:.9rem;font-family:var(--font-ui);outline:none;margin-bottom:10px}
+.inp:focus{border-color:var(--cyan)}
+.list-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-radius:12px;background:rgba(15,23,42,.75);border:1px solid var(--border);margin-bottom:7px;font-size:.82rem}
+
+/* SUPER FAST CHAT + VOICE WIDGET */
+.comms-fab{position:fixed;right:12px;bottom:12px;display:flex;gap:8px;z-index:80}
+.chat-drawer{position:fixed;right:12px;bottom:64px;width:min(330px,92vw);height:360px;background:rgba(10,16,38,.96);border:1.5px solid rgba(56,189,248,.45);border-radius:20px;display:none;flex-direction:column;overflow:hidden;z-index:85;box-shadow:0 18px 45px rgba(0,0,0,.7)}
+.chat-drawer.open{display:flex}
+.chat-head{padding:10px 12px;background:rgba(30,58,138,.55);display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:.84rem}
+.chat-msgs{flex:1;overflow-y:auto;padding:10px;display:flex;flex-direction:column;gap:6px;font-size:.8rem}
+.cmsg{padding:6px 10px;border-radius:12px;background:rgba(30,41,59,.85);max-width:88%;word-break:break-word}
+.cmsg.me{align-self:flex-end;background:linear-gradient(135deg,#0284c7,#2563eb)}
+.chat-emotes{display:flex;gap:5px;padding:4px 8px;overflow-x:auto;border-top:1px solid var(--border)}
+.chat-inp-row{display:flex;gap:6px;padding:8px;border-top:1px solid var(--border)}
+.chat-inp-row input{flex:1;margin:0;padding:8px 10px;font-size:.82rem}
+
+/* TOAST */
+#toastBox{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:200;display:flex;flex-direction:column;gap:6px;pointer-events:none;width:min(90vw,380px)}
+.toast{background:linear-gradient(135deg,#0f172a,#1e3a8a);border:1px solid #38bdf8;color:#fff;padding:10px 14px;border-radius:14px;font-size:.82rem;font-weight:700;text-align:center;box-shadow:0 10px 25px rgba(0,0,0,.55);animation:fadeIn .2s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+.small-muted{font-size:.75rem;color:var(--muted)}
+.flex-between{display:flex;justify-content:space-between;align-items:center;gap:8px}
+</style>
+</head>
+<body>
+<div id="appShell">
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="brand" onclick="App.goLobby()">
+      <!-- Custom Original SVG 3D QuadPlay Logo -->
+      <svg width="36" height="36" viewBox="0 0 64 64" fill="none">
+        <defs>
+          <linearGradient id="qpG1" x1="0" y1="0" x2="64" y2="64"><stop stop-color="#38bdf8"/><stop offset="1" stop-color="#6366f1"/></linearGradient>
+          <linearGradient id="qpG2" x1="0" y1="0" x2="64" y2="64"><stop stop-color="#fde047"/><stop offset="1" stop-color="#f97316"/></linearGradient>
+        </defs>
+        <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#qpG1)" stroke="#e0f2fe" stroke-width="2.5"/>
+        <rect x="13" y="13" width="16" height="16" rx="4" fill="#0f172a" opacity=".85"/>
+        <rect x="35" y="13" width="16" height="16" rx="4" fill="url(#qpG2)"/>
+        <rect x="13" y="35" width="16" height="16" rx="4" fill="#10b981"/>
+        <rect x="35" y="35" width="16" height="16" rx="4" fill="#f43f5e"/>
+        <path d="M26 26L38 38M38 26L26 38" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <span class="brand-title">QuadPlay</span>
+    </div>
+    <div class="top-actions">
+      <span id="netStatusPill" class="pill online" onclick="UI.togglePlayMode()">🌐 ONLINE</span>
+      <button class="pill" id="orientBtn" onclick="UI.toggleOrientation()" title="Ubah Portrait / Landscape">📱 Portrait</button>
+      <button class="pill" onclick="UI.openLeaderboard()">🏆 Rank</button>
+      <button class="pill" onclick="UI.openSettings()">⚙️ Akun</button>
+    </div>
+  </header>
+
+  <!-- LOBBY SCREEN -->
+  <main id="screenLobby" class="screen active">
+    <section class="hero-banner">
+      <div class="profile-strip">
+        <div id="lobbyAvatar" class="avatar3d" style="background:#38bdf8">Q</div>
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <strong id="lobbyNick" style="font-size:1.05rem">Memuat...</strong>
+            <span id="lobbyRankBadge" class="rank-badge rk-Bronze">🥉 Bronze</span>
+          </div>
+          <div id="lobbyMeta" class="small-muted">Menang: 0 | Lokasi: Indonesia</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn3d emerald sm" onclick="UI.openOnlineHub()">🤝 Undang / Radar 2 KM</button>
+        <button class="btn3d gold sm" onclick="UI.openLeaderboard()">🏆 Leaderboard</button>
+      </div>
+    </section>
+
+    <section class="mode-bar">
+      <div class="seg-group">
+        <button class="seg-btn active" id="modeBtnOnline" onclick="UI.setMode('online')">🌐 Online (Teman + Chat/Voice)</button>
+        <button class="seg-btn" id="modeBtnOffline" onclick="UI.setMode('offline')">🤖 Offline (Lawan AI)</button>
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;margin-left:auto">
+        <span class="small-muted" style="font-weight:700">Level AI:</span>
+        <select id="aiLevelSelect" class="inp" style="width:auto;margin:0;padding:6px 10px;font-size:.78rem" onchange="State.aiLevel=this.value">
+          <option value="mudah">Mudah</option>
+          <option value="menengah" selected>Menengah</option>
+          <option value="sulit">Sulit</option>
+          <option value="extrim">Extrim 🔥</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="games-grid">
+      <!-- 1. DAM -->
+      <div class="game-card" onclick="UI.openGameSetup('dam')">
+        <div class="game-art" style="background:linear-gradient(135deg,#78350f,#451a03)">
+          <svg width="96" height="96" viewBox="0 0 100 100">
+            <rect x="10" y="10" width="80" height="80" fill="none" stroke="#fbbf24" stroke-width="2.5"/>
+            <line x1="10" y1="50" x2="90" y2="50" stroke="#fbbf24" stroke-width="2"/>
+            <line x1="50" y1="10" x2="50" y2="90" stroke="#fbbf24" stroke-width="2"/>
+            <line x1="10" y1="10" x2="90" y2="90" stroke="#fde68a" stroke-width="2"/>
+            <line x1="90" y1="10" x2="10" y2="90" stroke="#fde68a" stroke-width="2"/>
+            <polygon points="50,10 90,50 50,90 10,50" fill="none" stroke="#f59e0b" stroke-width="2"/>
+            <circle cx="30" cy="70" r="10" fill="#38bdf8" stroke="#fff" stroke-width="2"/>
+            <circle cx="70" cy="30" r="10" fill="#f43f5e" stroke="#fff" stroke-width="2"/>
+            <text x="70" y="34" text-anchor="middle" font-size="11" fill="#fde047">👑</text>
+          </svg>
+        </div>
+        <h3>1. DAM STRATEGI 5×5</h3>
+        <p>Papan 25 titik klasik + Bidak Raja jarak jauh. Bebas pilih makan atau taktik gerak lain!</p>
+        <div class="game-meta"><span>👥 2 Pemain / AI</span><span id="rkCardDam" class="rank-badge rk-Bronze">Bronze</span></div>
+      </div>
+
+      <!-- 2. ULAR TANGGA -->
+      <div class="game-card" onclick="UI.openGameSetup('ular')">
+        <div class="game-art" style="background:linear-gradient(135deg,#065f46,#064e3b)">
+          <svg width="96" height="96" viewBox="0 0 100 100">
+            <rect x="12" y="12" width="76" height="76" rx="10" fill="#047857" stroke="#6ee7b7" stroke-width="2"/>
+            <line x1="25" y1="80" x2="45" y2="22" stroke="#fbbf24" stroke-width="4" stroke-linecap="round"/>
+            <line x1="36" y1="82" x2="56" y2="24" stroke="#fbbf24" stroke-width="4" stroke-linecap="round"/>
+            <line x1="29" y1="66" x2="40" y2="68" stroke="#fde68a" stroke-width="3"/>
+            <line x1="35" y1="48" x2="46" y2="50" stroke="#fde68a" stroke-width="3"/>
+            <path d="M78 25 C60 35, 88 55, 65 78" fill="none" stroke="#f43f5e" stroke-width="6" stroke-linecap="round"/>
+            <circle cx="78" cy="25" r="5" fill="#fb7185"/>
+          </svg>
+        </div>
+        <h3>2. ULAR TANGGA 3D</h3>
+        <p>Papan 100 petak 3D dengan dadu animasi, fitur Taktik Ulang Dadu, ular &amp; tangga keren.</p>
+        <div class="game-meta"><span>👥 2–4 Pemain / AI</span><span id="rkCardUlar" class="rank-badge rk-Bronze">Bronze</span></div>
+      </div>
+
+      <!-- 3. LUDO 2-6 -->
+      <div class="game-card" onclick="UI.openGameSetup('ludo')">
+        <div class="game-art" style="background:linear-gradient(135deg,#312e81,#1e1b4b)">
+          <svg width="96" height="96" viewBox="0 0 100 100">
+            <polygon points="50,8 88,29 88,71 50,92 12,71 12,29" fill="#1e293b" stroke="#38bdf8" stroke-width="2.5"/>
+            <circle cx="50" cy="24" r="8" fill="#f43f5e"/><circle cx="72" cy="37" r="8" fill="#38bdf8"/>
+            <circle cx="72" cy="63" r="8" fill="#10b981"/><circle cx="50" cy="76" r="8" fill="#fbbf24"/>
+            <circle cx="28" cy="63" r="8" fill="#a855f7"/><circle cx="28" cy="37" r="8" fill="#06b6d4"/>
+            <circle cx="50" cy="50" r="11" fill="#fbbf24" stroke="#fff" stroke-width="2"/>
+          </svg>
+        </div>
+        <h3>3. LUDO HEXA (2–6 ORANG)</h3>
+        <p>Arena bintang 6 warna modern untuk 2 sampai 6 pemain sekaligus! Seru bareng teman atau AI.</p>
+        <div class="game-meta"><span>👥 2–6 Pemain / AI</span><span id="rkCardLudo" class="rank-badge rk-Bronze">Bronze</span></div>
+      </div>
+
+      <!-- 4. KARTU JENDERAL -->
+      <div class="game-card" onclick="UI.openGameSetup('jenderal')">
+        <div class="game-art" style="background:linear-gradient(135deg,#7f1d1d,#450a0a)">
+          <svg width="96" height="96" viewBox="0 0 100 100">
+            <rect x="16" y="20" width="36" height="54" rx="6" fill="#fff" transform="rotate(-14 34 47)" stroke="#cbd5e1" stroke-width="2"/>
+            <rect x="33" y="18" width="36" height="54" rx="6" fill="#1e293b" stroke="#fbbf24" stroke-width="2.5"/>
+            <rect x="48" y="22" width="36" height="54" rx="6" fill="#fff" transform="rotate(14 66 49)" stroke="#cbd5e1" stroke-width="2"/>
+            <text x="51" y="51" text-anchor="middle" font-size="18" fill="#fbbf24" font-weight="bold">🃏</text>
+            <text x="66" y="47" text-anchor="middle" font-size="15" fill="#dc2626" font-weight="bold">2♥</text>
+          </svg>
+        </div>
+        <h3>4. KARTU JENDERAL</h3>
+        <p>Aturan lengkap Tris, Tangga, Truf 2, Joker Merah/Hitam &amp; Kartu Jenderal + tombol identifikasi.</p>
+        <div class="game-meta"><span>👥 2–4 Pemain / AI</span><span id="rkCardJenderal" class="rank-badge rk-Bronze">Bronze</span></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- GAME ARENA SCREEN -->
+  <section id="screenGame" class="screen">
+    <div class="game-header">
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="btn3d dark sm" onclick="App.exitToLobby()">⬅ Lobby</button>
+        <strong id="arenaTitle" style="font-family:var(--font-logo);font-size:.92rem;color:#fbbf24">GAME</strong>
+        <span id="arenaRoundBadge" class="pill" style="font-size:.72rem">Ronde 1</span>
+      </div>
+      <div id="arenaTurnInfo" class="pill" style="border-color:#fbbf24;color:#fde047">Giliran...</div>
+      <div style="display:flex;gap:6px">
+        <button class="btn3d purple sm" id="btnRoomShare" style="display:none" onclick="Net.copyRoomCode()">📋 Kode</button>
+        <button class="btn3d primary sm" onclick="App.restartCurrentGame()">🔄 Ulang</button>
+      </div>
+    </div>
+    <div id="gameWorkspace" class="game-workspace"></div>
+  </section>
+
+  <!-- FLOATING COMMS (CHAT + VOICE) -->
+  <div class="comms-fab" id="commsFab" style="display:none">
+    <button class="btn3d rose sm" id="btnVoiceToggle" onclick="Net.toggleVoice()">🎙️ Voice Off</button>
+    <button class="btn3d primary sm" onclick="UI.toggleChat()">💬 Chat <span id="chatUnread" style="display:none;background:#f43f5e;padding:1px 6px;border-radius:99px;font-size:.7rem">0</span></button>
+  </div>
+  <div class="chat-drawer" id="chatDrawer">
+    <div class="chat-head">
+      <span>⚡ Super-Fast Chat (<span id="chatRoomLbl">GLOBAL</span>)</span>
+      <button class="btn3d dark sm" onclick="UI.toggleChat()">✕</button>
+    </div>
+    <div class="chat-msgs" id="chatMsgs"></div>
+    <div class="chat-emotes">
+      <button class="pill" onclick="Net.sendChat('🔥 Mantap!')">🔥</button>
+      <button class="pill" onclick="Net.sendChat('😂 Haha!')">😂</button>
+      <button class="pill" onclick="Net.sendChat('👑 GG!')">👑</button>
+      <button class="pill" onclick="Net.sendChat('⚡ Cepat jalan!')">⚡</button>
+      <button class="pill" onclick="Net.sendChat('😱 Waduh!')">😱</button>
+    </div>
+    <div class="chat-inp-row">
+      <input id="chatInput" class="inp" placeholder="Ketik pesan super cepat..." onkeydown="if(event.key==='Enter')Net.sendChatInput()">
+      <button class="btn3d emerald sm" onclick="Net.sendChatInput()">Kirim</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL REGISTRASI WAJIB -->
+<div class="modal-bg" id="modalRegister">
+  <div class="modal-card">
+    <h2>🚀 Selamat Datang di QuadPlay</h2>
+    <p class="small-muted" style="margin-top:-6px">Buat Nickname unik (tidak boleh sama dengan pemain lain) atau pulihkan akun Gmail lama.</p>
+    <div class="seg-group" style="width:100%;margin-bottom:12px">
+      <button class="seg-btn active" id="tabRegNew" style="flex:1" onclick="UI.switchRegTab('new')">Buat Akun Baru</button>
+      <button class="seg-btn" id="tabRegGmail" style="flex:1" onclick="UI.switchRegTab('gmail')">Pulihkan Gmail</button>
+    </div>
+    <div id="regBoxNew">
+      <input id="inpRegNick" class="inp" maxlength="18" placeholder="Masukkan Nickname Unik (3–18 huruf)">
+      <div style="display:flex;gap:8px">
+        <input id="inpRegCountry" class="inp" value="Indonesia" placeholder="Negara">
+        <input id="inpRegCity" class="inp" value="Jakarta" placeholder="Kota / Daerah">
+      </div>
+      <button class="btn3d primary" style="width:100%" onclick="App.registerNew()">✨ Gabung QuadPlay</button>
+    </div>
+    <div id="regBoxGmail" style="display:none">
+      <input id="inpLoginGmail" class="inp" type="email" placeholder="namaanda@gmail.com">
+      <button class="btn3d emerald" style="width:100%" onclick="App.recoverGmail()">🔑 Pulihkan Data Akun</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL PENGATURAN AKUN -->
+<div class="modal-bg" id="modalSettings">
+  <div class="modal-card">
+    <div class="flex-between"><h2>⚙️ Pengaturan Akun</h2><button class="btn3d dark sm" onclick="UI.closeModal('modalSettings')">✕</button></div>
+    <div class="list-row">
+      <div><strong>Nickname:</strong> <span id="setCurNick">-</span><div id="setNickCooldown" class="small-muted">Ubah nickname maksimal 1x per 3 hari.</div></div>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:10px">
+      <input id="inpChangeNick" class="inp" style="margin:0" maxlength="18" placeholder="Nickname baru...">
+      <button class="btn3d primary sm" onclick="App.doChangeNickname()">Ubah</button>
+    </div>
+    <div class="list-row">
+      <div><strong>Tautan Gmail:</strong> <span id="setGmailStatus" style="color:#fbbf24">Belum Ditautkan</span><div class="small-muted">Tautkan Gmail agar data &amp; Rank aman saat uninstall/reinstall.</div></div>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:10px">
+      <input id="inpLinkGmail" class="inp" style="margin:0" type="email" placeholder="emailanda@gmail.com">
+      <button class="btn3d emerald sm" onclick="App.doLinkGmail()">Tautkan</button>
+    </div>
+    <div class="list-row">
+      <div><strong>Lokasi GPS (Radar 2 KM)</strong><div id="setGpsInfo" class="small-muted">Belum aktif</div></div>
+      <button class="btn3d purple sm" onclick="Net.requestGPS()">📍 Aktifkan</button>
+    </div>
+    <div class="list-row">
+      <div><strong>URL Server Apps Script</strong><div class="small-muted">Kosongkan untuk mode lokal, isi URL /exec untuk online DB.</div></div>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:10px">
+      <input id="inpGasUrl" class="inp" style="margin:0;font-size:.75rem" placeholder="https://script.google.com/macros/s/.../exec">
+      <button class="btn3d dark sm" onclick="App.saveGasUrl()">Simpan</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL SETUP GAME -->
+<div class="modal-bg" id="modalSetup">
+  <div class="modal-card">
+    <div class="flex-between"><h2 id="setupTitle">Setup Permainan</h2><button class="btn3d dark sm" onclick="UI.closeModal('modalSetup')">✕</button></div>
+    <div id="setupBody"></div>
+  </div>
+</div>
+
+<!-- MODAL ONLINE HUB (CODE + RADAR 2KM) -->
+<div class="modal-bg" id="modalOnlineHub">
+  <div class="modal-card">
+    <div class="flex-between"><h2>🤝 Undang Teman &amp; Radar 2 KM</h2><button class="btn3d dark sm" onclick="UI.closeModal('modalOnlineHub')">✕</button></div>
+    <div style="display:flex;gap:6px;margin-bottom:12px">
+      <input id="inpJoinCode" class="inp" style="margin:0;text-transform:uppercase" placeholder="Masukkan Kode Room (mis: QP4821)">
+      <button class="btn3d emerald sm" onclick="Net.joinByCode()">Gabung</button>
+    </div>
+    <div class="flex-between" style="margin-bottom:8px">
+      <strong style="font-size:.86rem">📡 Pengguna &amp; Room Sekitar (≤ 2 KM)</strong>
+      <button class="btn3d primary sm" onclick="Net.scanNearby()">🔄 Pindai</button>
+    </div>
+    <div id="nearbyList"><p class="small-muted">Klik Pindai untuk melihat pemain &amp; room dalam radius 2 km dari posisimu.</p></div>
+  </div>
+</div>
+
+<!-- MODAL LEADERBOARD -->
+<div class="modal-bg" id="modalLeaderboard">
+  <div class="modal-card">
+    <div class="flex-between"><h2>🏆 Papan Peringkat &amp; Rank</h2><button class="btn3d dark sm" onclick="UI.closeModal('modalLeaderboard')">✕</button></div>
+    <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+      <select id="lbGameFilter" class="inp" style="flex:1;margin:0;padding:8px" onchange="UI.loadLeaderboard()">
+        <option value="total">🌟 Keseluruhan</option>
+        <option value="dam">♟️ Dam 5×5</option>
+        <option value="ular">🐍 Ular Tangga</option>
+        <option value="ludo">🎲 Ludo 2–6</option>
+        <option value="jenderal">🃏 Kartu Jenderal</option>
+      </select>
+      <select id="lbScopeFilter" class="inp" style="flex:1;margin:0;padding:8px" onchange="UI.loadLeaderboard()">
+        <option value="global">🌍 Global</option>
+        <option value="country">🇮🇩 Negara Saya</option>
+        <option value="city">📍 Kota Saya</option>
+      </select>
+    </div>
+    <div id="lbRows"><p class="small-muted">Memuat papan peringkat...</p></div>
+  </div>
+</div>
+
+<div id="toastBox"></div>
+<audio id="remoteAudio" autoplay playsinline></audio>
+<script>
+/* =========================================================
+   QUADPLAY CORE ENGINE — CONFIG, AUDIO, DB API, RANK, P2P
+   ========================================================= */
+// GANTI URL DI BAWAH DENGAN URL WEB APP DEPLOYMENT Code.gs MILIKMU!
+const DEFAULT_GAS_API_URL = "PASTE_URL_WEB_APP_APPS_SCRIPT_DISINI";
+
+const CONFIG = {
+  get gasUrl() {
+    const saved = localStorage.getItem('qp_gas_url');
+    if (saved && saved.startsWith('http')) return saved;
+    return DEFAULT_GAS_API_URL.startsWith('http') ? DEFAULT_GAS_API_URL : '';
+  }
+};
+
+const SFX = (() => {
+  let ctx = null;
+  const play = (freq, dur = 0.1, type = 'sine', vol = 0.12) => {
+    try {
+      ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+      if (ctx.state === 'suspended') ctx.resume();
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = type; o.frequency.setValueAtTime(freq, ctx.currentTime);
+      g.gain.setValueAtTime(vol, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + dur);
+    } catch (_) {}
+  };
+  return {
+    click: () => play(520, 0.06, 'triangle', 0.09),
+    move: () => play(340, 0.08, 'sine', 0.11),
+    capture: () => { play(220, 0.12, 'sawtooth', 0.13); setTimeout(() => play(460, 0.14, 'triangle', 0.12), 70); },
+    dice: () => { for (let i = 0; i < 4; i++) setTimeout(() => play(260 + Math.random() * 400, 0.04, 'square', 0.06), i * 55); },
+    card: () => play(680, 0.07, 'triangle', 0.1),
+    win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => play(f, 0.18, 'triangle', 0.14), i * 110)),
+    err: () => play(160, 0.16, 'sawtooth', 0.12)
+  };
+})();
+
+const Rank = {
+  get(wins) {
+    wins = Number(wins) || 0;
+    if (wins >= 100) return { name: 'The King', cls: 'rk-TheKing', icon: '👑' };
+    if (wins >= 55) return { name: 'Diamond', cls: 'rk-Diamond', icon: '💎' };
+    if (wins >= 30) return { name: 'Platinum', cls: 'rk-Platinum', icon: '💠' };
+    if (wins >= 15) return { name: 'Gold', cls: 'rk-Gold', icon: '🥇' };
+    if (wins >= 5) return { name: 'Silver', cls: 'rk-Silver', icon: '🥈' };
+    return { name: 'Bronze', cls: 'rk-Bronze', icon: '🥉' };
+  },
+  badgeHtml(wins) {
+    const r = this.get(wins);
+    return `<span class="rank-badge ${r.cls}">${r.icon} ${r.name}</span>`;
+  }
+};
+
+const State = {
+  user: null,
+  mode: 'online', // 'online' | 'offline'
+  aiLevel: 'menengah',
+  orientation: 'portrait',
+  activeGame: null, // 'dam' | 'ular' | 'ludo' | 'jenderal'
+  roundNumber: 1,   // 1 = Permainan Pertama di sesi ini
+  lastWinnerIdx: 0,
+  roomCode: null,
+  isHost: false,
+  seatIndex: 0,
+  roomPlayers: [],
+  unreadChat: 0
+};
+
+const API = {
+  async call(action, payload = {}) {
+    const url = CONFIG.gasUrl;
+    if (!url || !navigator.onLine) {
+      return { ok: false, offline: true, error: 'Mode Offline / URL Apps Script belum diatur.' };
+    }
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, ...payload })
+      });
+      return await res.json();
+    } catch (e) {
+      return { ok: false, offline: true, error: 'Gagal terhubung ke server database.' };
+    }
+  }
+};
+
+const UI = {
+  toast(msg) {
+    const box = document.getElementById('toastBox');
+    const el = document.createElement('div');
+    el.className = 'toast'; el.textContent = msg;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+  },
+  openModal(id) { document.getElementById(id).classList.add('open'); SFX.click(); },
+  closeModal(id) { document.getElementById(id).classList.remove('open'); SFX.click(); },
+  showScreen(id) {
+    document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+  },
+  switchRegTab(tab) {
+    document.getElementById('tabRegNew').classList.toggle('active', tab === 'new');
+    document.getElementById('tabRegGmail').classList.toggle('active', tab === 'gmail');
+    document.getElementById('regBoxNew').style.display = tab === 'new' ? 'block' : 'none';
+    document.getElementById('regBoxGmail').style.display = tab === 'gmail' ? 'block' : 'none';
+  },
+  setMode(m) {
+    if (m === 'online' && !navigator.onLine) {
+      this.toast('Tidak ada koneksi internet. Beralih ke mode Offline (AI).');
+      m = 'offline';
+    }
+    State.mode = m;
+    document.getElementById('modeBtnOnline').classList.toggle('active', m === 'online');
+    document.getElementById('modeBtnOffline').classList.toggle('active', m === 'offline');
+    const pill = document.getElementById('netStatusPill');
+    pill.textContent = m === 'online' ? '🌐 ONLINE' : '🤖 OFFLINE';
+    pill.className = 'pill ' + (m === 'online' ? 'online' : 'offline');
+    document.getElementById('commsFab').style.display = m === 'online' ? 'flex' : 'none';
+    SFX.click();
+  },
+  togglePlayMode() { this.setMode(State.mode === 'online' ? 'offline' : 'online'); },
+  async toggleOrientation() {
+    State.orientation = State.orientation === 'portrait' ? 'landscape' : 'portrait';
+    document.body.classList.remove('force-portrait', 'force-landscape');
+    document.body.classList.add('force-' + State.orientation);
+    document.getElementById('orientBtn').textContent = State.orientation === 'portrait' ? '📱 Portrait' : '📺 Landscape';
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        await screen.orientation.lock(State.orientation);
+      }
+    } catch (_) {}
+    if (window.AppInventor && window.AppInventor.setWebViewString) {
+      window.AppInventor.setWebViewString('ORIENT:' + State.orientation);
+    }
+    setTimeout(() => App.resizeActiveCanvas(), 120);
+    SFX.click();
+  },
+  renderProfile() {
+    const u = State.user; if (!u) return;
+    document.getElementById('lobbyAvatar').textContent = (u.nickname || 'Q')[0].toUpperCase();
+    document.getElementById('lobbyAvatar').style.background = u.avatarColor || '#38bdf8';
+    document.getElementById('lobbyNick').textContent = u.nickname;
+    const tot = (u.wins && u.wins.total) || 0;
+    const r = Rank.get(tot);
+    const rb = document.getElementById('lobbyRankBadge');
+    rb.className = 'rank-badge ' + r.cls;
+    rb.textContent = `${r.icon} ${r.name}`;
+    document.getElementById('lobbyMeta').textContent = `Total Menang: ${tot} • ${u.city || 'Indonesia'}, ${u.country || 'Indonesia'}`;
+    ['dam', 'ular', 'ludo', 'jenderal'].forEach(g => {
+      const cap = g.charAt(0).toUpperCase() + g.slice(1);
+      const el = document.getElementById('rkCard' + cap);
+      if (el) {
+        const rg = Rank.get((u.wins && u.wins[g]) || 0);
+        el.className = 'rank-badge ' + rg.cls;
+        el.textContent = `${rg.icon} ${rg.name}`;
+      }
+    });
+  },
+  openSettings() {
+    const u = State.user || {};
+    document.getElementById('setCurNick').textContent = u.nickname || '-';
+    document.getElementById('setGmailStatus').textContent = u.gmail ? `✅ ${u.gmail}` : '⚠️ Belum Ditautkan';
+    document.getElementById('inpGasUrl').value = CONFIG.gasUrl;
+    const cd = document.getElementById('setNickCooldown');
+    const diff = Date.now() - (u.lastNickChange || 0);
+    const lim = 3 * 24 * 3600 * 1000;
+    if (u.lastNickChange && diff < lim) {
+      cd.textContent = `⏳ Tunggu ${Math.ceil((lim - diff) / 3600000)} jam lagi untuk ubah nickname.`;
+    } else {
+      cd.textContent = '✅ Nickname bisa diubah sekarang (cooldown 3 hari).';
+    }
+    this.openModal('modalSettings');
+  },
+  openOnlineHub() {
+    if (State.mode !== 'online') { this.toast('Aktifkan mode ONLINE untuk mengundang teman & Radar 2 KM.'); return; }
+    this.openModal('modalOnlineHub');
+    Net.scanNearby();
+  },
+  openLeaderboard() {
+    this.openModal('modalLeaderboard');
+    this.loadLeaderboard();
+  },
+  async loadLeaderboard() {
+    const box = document.getElementById('lbRows');
+    box.innerHTML = '<p class="small-muted">Memuat data peringkat...</p>';
+    const game = document.getElementById('lbGameFilter').value;
+    const scope = document.getElementById('lbScopeFilter').value;
+    const filterVal = scope === 'country' ? (State.user?.country || 'Indonesia') : (scope === 'city' ? (State.user?.city || '') : '');
+    const res = await API.call('getLeaderboard', { game, scope, filterVal });
+    let list = res.ok ? res.list : [];
+    if (!res.ok && State.user) {
+      list = [{ nickname: State.user.nickname + ' (Lokal)', wins: State.user.wins?.[game] || 0, country: State.user.country, city: State.user.city, avatarColor: State.user.avatarColor }];
+    }
+    if (!list.length) { box.innerHTML = '<p class="small-muted">Belum ada data pada filter ini.</p>'; return; }
+    box.innerHTML = list.map((p, i) => `
+      <div class="list-row">
+        <div style="display:flex;align-items:center;gap:8px">
+          <strong style="width:24px;color:${i<3?'#fbbf24':'#94a3b8'}">#${i+1}</strong>
+          <div><strong>${p.nickname}</strong><div class="small-muted">${p.city}, ${p.country}</div></div>
+        </div>
+        <div style="text-align:right">
+          ${Rank.badgeHtml(p.wins)}
+          <div class="small-muted">${p.wins} Menang</div>
+        </div>
+      </div>`).join('');
+  },
+  toggleChat() {
+    const d = document.getElementById('chatDrawer');
+    d.classList.toggle('open');
+    if (d.classList.contains('open')) {
+      State.unreadChat = 0;
+      document.getElementById('chatUnread').style.display = 'none';
+    }
+    SFX.click();
+  },
+  openGameSetup(game) {
+    const titles = { dam: '♟️ Setup Dam Strategi 5×5', ular: '🐍 Setup Ular Tangga 3D', ludo: '🎲 Setup Ludo Hexa (2–6 Orang)', jenderal: '🃏 Setup Kartu Jenderal' };
+    document.getElementById('setupTitle').textContent = titles[game];
+    const isOnline = State.mode === 'online';
+    let html = `<p class="small-muted">Mode aktif: <strong>${isOnline ? '🌐 Online / VS AI' : '🤖 Offline (Hanya VS AI)'}</strong></p>`;
+    if (game === 'ular') {
+      html += `<label class="small-muted">Jumlah Pemain:</label><select id="setPlayers" class="inp"><option value="2">2 Pemain</option><option value="3">3 Pemain</option><option value="4" selected>4 Pemain</option></select>`;
+    } else if (game === 'ludo') {
+      html += `<label class="small-muted">Jumlah Pemain (2–6 Orang):</label><select id="setPlayers" class="inp"><option value="2">2 Pemain</option><option value="3">3 Pemain</option><option value="4" selected>4 Pemain</option><option value="5">5 Pemain</option><option value="6">6 Pemain</option></select>`;
+    } else if (game === 'jenderal') {
+      html += `<label class="small-muted">Jumlah Pemain (2–4 Orang):</label>
+      <select id="setPlayers" class="inp" onchange="document.getElementById('jendCardOpt').style.display=this.value<4?'block':'none'">
+        <option value="2">2 Pemain</option><option value="3">3 Pemain</option><option value="4" selected>4 Pemain</option>
+      </select>
+      <div id="jendCardOpt" style="display:none">
+        <label class="small-muted">Jumlah Kartu per Pemain (agar sisa kartu tersembunyi):</label>
+        <select id="setCardCount" class="inp"><option value="8">8 Kartu</option><option value="10" selected>10 Kartu</option><option value="13">13 Kartu</option><option value="15">15 Kartu</option></select>
+      </div>`;
+    }
+    html += `<div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+      <button class="btn3d primary" onclick="App.launchOfflineGame('${game}')">🤖 Main Lawan AI (${State.aiLevel.toUpperCase()})</button>`;
+    if (isOnline) {
+      html += `<button class="btn3d emerald" onclick="Net.hostRoom('${game}')">🌐 Buat Room Online &amp; Undang Teman</button>
+               <button class="btn3d purple" onclick="UI.closeModal('modalSetup');UI.openOnlineHub()">📡 Cari Room Sekitar (2 KM) / Kode</button>`;
+    }
+    html += `</div>`;
+    document.getElementById('setupBody').innerHTML = html;
+    this.openModal('modalSetup');
+  }
+};
+
+/* ---------- MULTIPLAYER P2P (PeerJS), VOICE CHAT, SUPER-FAST CHAT & GPS 2KM ---------- */
+const Net = {
+  peer: null,
+  conns: [],
+  localStream: null,
+  voiceOn: false,
+  lastChatTs: 0,
+  chatTimer: null,
+
+  initPeer(customId) {
+    return new Promise((resolve) => {
+      if (typeof Peer === 'undefined') { resolve(null); return; }
+      try {
+        if (this.peer) { try { this.peer.destroy(); } catch (_) {} }
+        const p = customId ? new Peer(customId) : new Peer();
+        p.on('open', id => { this.peer = p; resolve(id); });
+        p.on('error', () => resolve(null));
+        p.on('connection', conn => this.bindConn(conn));
+        p.on('call', call => {
+          const ans = stream => {
+            call.answer(stream || undefined);
+            call.on('stream', remote => {
+              const a = document.getElementById('remoteAudio');
+              a.srcObject = remote; a.play().catch(() => {});
+            });
+          };
+          if (this.localStream) ans(this.localStream);
+          else ans(null);
+        });
+      } catch (_) { resolve(null); }
+    });
+  },
+  bindConn(conn) {
+    conn.on('open', () => {
+      if (!this.conns.includes(conn)) this.conns.push(conn);
+      if (State.isHost) {
+        conn.send({ type: 'WELCOME', game: State.activeGame, players: State.roomPlayers });
+        if (App.getOnlineSnapshot) conn.send({ type: 'STATE', payload: App.getOnlineSnapshot() });
+      }
+    });
+    conn.on('data', msg => {
+      if (!msg || !msg.type) return;
+      if (msg.type === 'CHAT') this.appendChatMsg(msg.senderNick, msg.text, false);
+      else if (msg.type === 'JOIN_INFO' && State.isHost) {
+        if (!State.roomPlayers.find(p => p.id === msg.user.userId)) {
+          State.roomPlayers.push({ id: msg.user.userId, nick: msg.user.nickname });
+          UI.toast(`👋 ${msg.user.nickname} bergabung ke Room!`);
+          this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
+          App.onRoomPlayersUpdated();
+        }
+      } else if (msg.type === 'PLAYERS') {
+        State.roomPlayers = msg.players;
+        App.onRoomPlayersUpdated();
+      } else if (msg.type === 'ACTION' && State.isHost) {
+        App.handleRemoteAction(msg.payload);
+      } else if (msg.type === 'STATE' && !State.isHost) {
+        App.applyOnlineSnapshot(msg.payload);
+      }
+    });
+    conn.on('close', () => { this.conns = this.conns.filter(c => c !== conn); });
+  },
+  broadcast(obj) {
+    this.conns.forEach(c => { try { if (c.open) c.send(obj); } catch (_) {} });
+  },
+  async hostRoom(game) {
+    UI.closeModal('modalSetup');
+    const maxP = Number(document.getElementById('setPlayers')?.value || (game === 'dam' ? 2 : 4));
+    const cardCount = Number(document.getElementById('setCardCount')?.value || 10);
+    const code = 'QP' + Math.floor(1000 + Math.random() * 9000);
+    UI.toast('Membuat Room Online ' + code + '...');
+    const peerId = await this.initPeer('quadplay-' + code);
+    State.roomCode = code; State.isHost = true; State.seatIndex = 0;
+    State.roomPlayers = [{ id: State.user.userId, nick: State.user.nickname }];
+    await API.call('createRoom', {
+      roomCode: code, hostId: State.user.userId, hostNick: State.user.nickname,
+      gameType: game, maxPlayers: maxP, peerId: peerId || '',
+      lat: State.user.lat || 0, lng: State.user.lng || 0
+    });
+    document.getElementById('chatRoomLbl').textContent = code;
+    document.getElementById('btnRoomShare').style.display = 'inline-flex';
+    App.startGame(game, { maxPlayers: maxP, cardCount, online: true });
+    UI.toast(`✅ Room ${code} aktif! Bagikan kode atau tunggu pemain sekitar 2 KM.`);
+    this.startChatPolling();
+  },
+  async joinByCode(explicitCode) {
+    const code = (explicitCode || document.getElementById('inpJoinCode').value || '').trim().toUpperCase();
+    if (!code) return UI.toast('Masukkan kode Room terlebih dahulu.');
+    UI.toast('Menghubungkan ke Room ' + code + '...');
+    const res = await API.call('joinRoom', { roomCode: code, userId: State.user.userId, nickname: State.user.nickname });
+    const game = res.ok ? res.gameType : 'dam';
+    const maxP = res.ok ? res.maxPlayers : 2;
+    await this.initPeer();
+    if (this.peer) {
+      const conn = this.peer.connect('quadplay-' + code);
+      this.bindConn(conn);
+      conn.on('open', () => {
+        conn.send({ type: 'JOIN_INFO', user: State.user });
+      });
+    }
+    State.roomCode = code; State.isHost = false;
+    State.roomPlayers = res.ok ? res.players : [{ id: 'host', nick: 'Host' }, { id: State.user.userId, nick: State.user.nickname }];
+    State.seatIndex = Math.max(1, State.roomPlayers.findIndex(p => p.id === State.user.userId));
+    UI.closeModal('modalOnlineHub');
+    document.getElementById('chatRoomLbl').textContent = code;
+    document.getElementById('btnRoomShare').style.display = 'inline-flex';
+    App.startGame(game, { maxPlayers: maxP, cardCount: 10, online: true });
+    UI.toast(`🎉 Berhasil masuk Room ${code}!`);
+    this.startChatPolling();
+  },
+  copyRoomCode() {
+    if (!State.roomCode) return;
+    navigator.clipboard?.writeText(State.roomCode).catch(() => {});
+    UI.toast(`📋 Kode Room ${State.roomCode} disalin! Kirim ke temanmu.`);
+  },
+  async toggleVoice() {
+    const btn = document.getElementById('btnVoiceToggle');
+    if (this.voiceOn) {
+      this.voiceOn = false;
+      this.localStream?.getTracks().forEach(t => t.stop());
+      this.localStream = null;
+      btn.textContent = '🎙️ Voice Off'; btn.className = 'btn3d rose sm';
+      UI.toast('Mikrofon dimatikan.');
+      return;
+    }
+    try {
+      this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.voiceOn = true;
+      btn.textContent = '🔊 Voice ON'; btn.className = 'btn3d emerald sm';
+      this.conns.forEach(c => {
+        if (this.peer && c.peer) {
+          const call = this.peer.call(c.peer, this.localStream);
+          call?.on('stream', remote => {
+            const a = document.getElementById('remoteAudio');
+            a.srcObject = remote; a.play().catch(() => {});
+          });
+        }
+      });
+      UI.toast('🎙️ Voice Chat Aktif! Kamu bisa bicara langsung.');
+    } catch (e) {
+      UI.toast('⚠️ Izin mikrofon ditolak atau tidak tersedia.');
+    }
+  },
+  appendChatMsg(nick, text, isMe) {
+    const box = document.getElementById('chatMsgs');
+    const div = document.createElement('div');
+    div.className = 'cmsg' + (isMe ? ' me' : '');
+    div.innerHTML = `<div style="font-size:.68rem;opacity:.75;font-weight:800">${nick}</div><div>${text.replace(/</g,'&lt;')}</div>`;
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+    if (!isMe && !document.getElementById('chatDrawer').classList.contains('open')) {
+      State.unreadChat++;
+      const badge = document.getElementById('chatUnread');
+      badge.textContent = State.unreadChat; badge.style.display = 'inline';
+    }
+  },
+  sendChatInput() {
+    const inp = document.getElementById('chatInput');
+    if (!inp.value.trim()) return;
+    this.sendChat(inp.value.trim());
+    inp.value = '';
+  },
+  sendChat(text) {
+    const nick = State.user?.nickname || 'Player';
+    this.appendChatMsg(nick, text, true);
+    this.broadcast({ type: 'CHAT', senderNick: nick, text });
+    if (State.mode === 'online') {
+      API.call('sendChat', { roomCode: State.roomCode || 'GLOBAL', senderId: State.user?.userId, senderNick: nick, message: text });
+    }
+  },
+  startChatPolling() {
+    clearInterval(this.chatTimer);
+    this.chatTimer = setInterval(async () => {
+      if (State.mode !== 'online' || !CONFIG.gasUrl) return;
+      const res = await API.call('getChat', { roomCode: State.roomCode || 'GLOBAL', since: this.lastChatTs });
+      if (res.ok && res.messages.length) {
+        res.messages.forEach(m => {
+          this.lastChatTs = Math.max(this.lastChatTs, m.timestamp);
+          if (m.senderId !== State.user?.userId) this.appendChatMsg(m.senderNick, m.message, false);
+        });
+      }
+    }, 3500);
+  },
+  requestGPS() {
+    if (!navigator.geolocation) return UI.toast('Perangkat tidak mendukung GPS.');
+    navigator.geolocation.getCurrentPosition(async pos => {
+      State.user.lat = pos.coords.latitude;
+      State.user.lng = pos.coords.longitude;
+      localStorage.setItem('qp_user', JSON.stringify(State.user));
+      document.getElementById('setGpsInfo').textContent = `✅ Aktif (${State.user.lat.toFixed(4)}, ${State.user.lng.toFixed(4)})`;
+      await API.call('heartbeat', { userId: State.user.userId, lat: State.user.lat, lng: State.user.lng, country: State.user.country, city: State.user.city });
+      UI.toast('📍 Lokasi GPS aktif! Radar 2 KM siap digunakan.');
+    }, () => UI.toast('⚠️ Izin lokasi ditolak. Aktifkan GPS di pengaturan HP.'));
+  },
+  async scanNearby() {
+    const el = document.getElementById('nearbyList');
+    if (!State.user?.lat) {
+      el.innerHTML = `<p class="small-muted">Aktifkan GPS dulu agar bisa melihat pengguna dalam jarak 2 km.</p><button class="btn3d purple sm" onclick="Net.requestGPS()">📍 Aktifkan GPS Sekarang</button>`;
+      return;
+    }
+    el.innerHTML = '<p class="small-muted">📡 Memindai radar 2 km...</p>';
+    await API.call('heartbeat', { userId: State.user.userId, lat: State.user.lat, lng: State.user.lng });
+    const res = await API.call('getNearby', { userId: State.user.userId, lat: State.user.lat, lng: State.user.lng });
+    if (!res.ok) { el.innerHTML = '<p class="small-muted">Hubungkan URL Apps Script di Pengaturan untuk memakai Radar 2 KM online.</p>'; return; }
+    let html = '';
+    if (res.rooms.length) {
+      html += `<div class="small-muted" style="margin-bottom:5px;font-weight:800">🎮 ROOM TERBUKA SEKITARMU:</div>`;
+      html += res.rooms.map(r => `<div class="list-row"><div><strong>${r.roomCode}</strong> (${r.gameType.toUpperCase()})<div class="small-muted">Host: ${r.hostNick} • ${r.distanceKm} km</div></div><button class="btn3d emerald sm" onclick="Net.joinByCode('${r.roomCode}')">Gabung</button></div>`).join('');
+    }
+    if (res.users.length) {
+      html += `<div class="small-muted" style="margin:8px 0 5px;font-weight:800">👥 PEMAIN ONLINE ≤ 2 KM:</div>`;
+      html += res.users.map(u => `<div class="list-row"><div><strong>${u.nickname}</strong> ${Rank.badgeHtml(u.wins)}<div class="small-muted">📍 ${u.distanceKm} km darimu</div></div><button class="btn3d primary sm" onclick="Net.sendChat('Halo ${u.nickname}, ayo main di Room ${State.roomCode || 'QuadPlay'}!');UI.toast('Undangan dikirim via Chat!')">Undang</button></div>`).join('');
+    }
+    el.innerHTML = html || '<p class="small-muted">Belum ada pemain lain aktif dalam radius 2 km saat ini. Buat Room dan bagikan kodenya!</p>';
+  }
+};
+  /* =========================================================
+   GAME 1: DAM STRATEGI 5x5 (TIDAK WAJIB MAKAN + RAJA JAUH)
+   ========================================================= */
+const DamGame = {
+  board: [], turn: 1, selected: null, validMoves: [], chainPiece: null, over: false, online: false,
+  DIRS: [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]],
+  hasDiag(r, c) { return (r + c) % 2 === 0; },
+  inBounds(r, c) { return r >= 0 && r < 5 && c >= 0 && c < 5; },
+  canEdge(r, c, dr, dc) {
+    if (!this.inBounds(r + dr, c + dc)) return false;
+    if (dr !== 0 && dc !== 0) return this.hasDiag(r, c);
+    return true;
+  },
+  init(opts = {}) {
+    this.online = !!opts.online;
+    this.turn = 1; this.selected = null; this.validMoves = []; this.chainPiece = null; this.over = false;
+    this.board = Array.from({ length: 5 }, () => Array(5).fill(0));
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      if (r < 2 || (r === 2 && c < 2)) this.board[r][c] = -1; // Merah (Atas / AI / P2)
+      else if (r > 2 || (r === 2 && c > 2)) this.board[r][c] = 1; // Biru (Bawah / P1)
+    }
+    this.board[2][2] = 0; // Tengah kosong!
+    const ws = document.getElementById('gameWorkspace');
+    ws.innerHTML = `
+      <div class="board-stage"><canvas id="damCanvas" class="board3d" width="520" height="520"></canvas></div>
+      <div class="side-panel">
+        <div class="flex-between"><strong>🔵 Biru: <span id="damCnt1">12</span></strong><strong>🔴 Merah: <span id="damCnt2">12</span></strong></div>
+        <div class="small-muted">Aturan Strategi: <b>Tidak wajib makan</b>. Bidak maju/samping/serong (tidak mundur). Capai base lawan = <b>RAJA 👑</b> bebas meluncur &amp; makan jarak jauh!</div>
+        <button id="damStopChainBtn" class="btn3d gold sm" style="display:none" onclick="DamGame.finishChain()">✅ Selesai Giliran</button>
+      </div>`;
+    const cv = document.getElementById('damCanvas');
+    cv.addEventListener('pointerdown', e => this.onClick(e));
+    this.draw(); this.updateHud();
+  },
+  getMovesFor(board, r, c, onlyCapture = false) {
+    const p = board[r][c]; if (!p) return [];
+    const owner = p > 0 ? 1 : -1;
+    const isKing = Math.abs(p) === 2;
+    const moves = [];
+    for (const [dr, dc] of this.DIRS) {
+      if (!this.canEdge(r, c, dr, dc)) continue;
+      if (!isKing) {
+        // Bidak biasa: maju (Biru dr=-1, Merah dr=+1), menyamping (dr=0), serong maju. Tidak mundur!
+        const forward = owner === 1 ? -1 : 1;
+        if (dr === -forward) continue;
+        const nr = r + dr, nc = c + dc;
+        if (!onlyCapture && board[nr][nc] === 0) {
+          moves.push({ fr: r, fc: c, tr: nr, tc: nc, cap: null });
+        }
+        if (board[nr][nc] * owner < 0 && this.canEdge(nr, nc, dr, dc)) {
+          const jr = nr + dr, jc = nc + dc;
+          if (board[jr][jc] === 0) moves.push({ fr: r, fc: c, tr: jr, tc: jc, cap: [nr, nc] });
+        }
+      } else {
+        // RAJA (Flying King): meluncur & makan jarak jauh dalam satu garis lurus terhubung
+        let cr = r, cc = c, enemy = null;
+        while (this.canEdge(cr, cc, dr, dc)) {
+          cr += dr; cc += dc;
+          const v = board[cr][cc];
+          if (v === 0) {
+            if (!enemy && !onlyCapture) moves.push({ fr: r, fc: c, tr: cr, tc: cc, cap: null });
+            else if (enemy) moves.push({ fr: r, fc: c, tr: cr, tc: cc, cap: enemy });
+          } else if (v * owner < 0) {
+            if (enemy) break;
+            enemy = [cr, cc];
+          } else break;
+        }
+      }
+    }
+    return moves;
+  },
+  getAllMoves(board, side) {
+    const all = [];
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      if (board[r][c] * side > 0) all.push(...this.getMovesFor(board, r, c, false));
+    }
+    return all;
+  },
+  onClick(e) {
+    if (this.over) return;
+    if (!this.online && this.turn === -1) return;
+    if (this.online && ((State.seatIndex === 0 && this.turn !== 1) || (State.seatIndex === 1 && this.turn !== -1))) return;
+    const cv = document.getElementById('damCanvas');
+    const rect = cv.getBoundingClientRect();
+    let x = (e.clientX - rect.left) * (cv.width / rect.width);
+    let y = (e.clientY - rect.top) * (cv.height / rect.height);
+    const pad = 55, step = (cv.width - pad * 2) / 4;
+    let c = Math.round((x - pad) / step), r = Math.round((y - pad) / step);
+    if (this.online && State.seatIndex === 1) { r = 4 - r; c = 4 - c; }
+    if (!this.inBounds(r, c)) return;
+
+    const chosen = this.validMoves.find(m => m.tr === r && m.tc === c);
+    if (chosen) {
+      if (this.online && !State.isHost) { Net.broadcast({ type: 'ACTION', payload: chosen }); return; }
+      this.execMove(chosen);
+      return;
+    }
+    if (this.chainPiece) return; // Sedang rantai makan, klik tujuan atau tombol Selesai
+    if (this.board[r][c] * this.turn > 0) {
+      this.selected = [r, c];
+      this.validMoves = this.getMovesFor(this.board, r, c, false);
+      SFX.click(); this.draw();
+    }
+  },
+  execMove(m) {
+    const p = this.board[m.fr][m.fc];
+    this.board[m.fr][m.fc] = 0;
+    this.board[m.tr][m.tc] = p;
+    if (m.cap) { this.board[m.cap[0]][m.cap[1]] = 0; SFX.capture(); } else SFX.move();
+    // Promosi Raja
+    if (p === 1 && m.tr === 0) { this.board[m.tr][m.tc] = 2; UI.toast('👑 Bidak Biru naik jadi RAJA!'); }
+    if (p === -1 && m.tr === 4) { this.board[m.tr][m.tc] = -2; UI.toast('👑 Bidak Merah naik jadi RAJA!'); }
+
+    // Cek rantai makan berlanjut (opsional!)
+    if (m.cap) {
+      const moreCaps = this.getMovesFor(this.board, m.tr, m.tc, true);
+      if (moreCaps.length > 0 && (this.online || this.turn === 1)) {
+        this.chainPiece = [m.tr, m.tc];
+        this.selected = [m.tr, m.tc];
+        this.validMoves = moreCaps;
+        document.getElementById('damStopChainBtn').style.display = 'inline-flex';
+        this.draw(); this.syncIfHost(); return;
+      }
+    }
+    this.finishChain();
+  },
+  finishChain() {
+    this.chainPiece = null; this.selected = null; this.validMoves = [];
+    const btn = document.getElementById('damStopChainBtn');
+    if (btn) btn.style.display = 'none';
+    this.turn = -this.turn;
+    this.checkWin(); this.draw(); this.updateHud(); this.syncIfHost();
+    if (!this.over && !this.online && this.turn === -1) setTimeout(() => this.aiMove(), 420);
+  },
+  evalBoard(b) {
+    let s = 0;
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const v = b[r][c];
+      if (v === -1) s += 10 + r * 1.5;
+      else if (v === -2) s += 34;
+      else if (v === 1) s -= 10 + (4 - r) * 1.5;
+      else if (v === 2) s -= 34;
+    }
+    return s;
+  },
+  minimax(b, depth, alpha, beta, maxing) {
+    const moves = this.getAllMoves(b, maxing ? -1 : 1);
+    if (depth === 0 || !moves.length) return this.evalBoard(b);
+    if (maxing) {
+      let best = -9999;
+      for (const m of moves) {
+        const nb = b.map(r => r.slice());
+        const p = nb[m.fr][m.fc]; nb[m.fr][m.fc] = 0; nb[m.tr][m.tc] = (p === -1 && m.tr === 4) ? -2 : p;
+        if (m.cap) nb[m.cap[0]][m.cap[1]] = 0;
+        best = Math.max(best, this.minimax(nb, depth - 1, alpha, beta, false));
+        alpha = Math.max(alpha, best); if (beta <= alpha) break;
+      }
+      return best;
+    } else {
+      let best = 9999;
+      for (const m of moves) {
+        const nb = b.map(r => r.slice());
+        const p = nb[m.fr][m.fc]; nb[m.fr][m.fc] = 0; nb[m.tr][m.tc] = (p === 1 && m.tr === 0) ? 2 : p;
+        if (m.cap) nb[m.cap[0]][m.cap[1]] = 0;
+        best = Math.min(best, this.minimax(nb, depth - 1, alpha, beta, true));
+        beta = Math.min(beta, best); if (beta <= alpha) break;
+      }
+      return best;
+    }
+  },
+  aiMove() {
+    const moves = this.getAllMoves(this.board, -1);
+    if (!moves.length) { this.checkWin(); return; }
+    let pick = moves[0];
+    if (State.aiLevel === 'mudah') {
+      pick = moves[Math.floor(Math.random() * moves.length)];
+    } else if (State.aiLevel === 'menengah') {
+      const caps = moves.filter(m => m.cap);
+      pick = caps.length ? caps[Math.floor(Math.random() * caps.length)] : moves[Math.floor(Math.random() * moves.length)];
+    } else {
+      const depth = State.aiLevel === 'extrim' ? 3 : 2;
+      let best = -99999;
+      for (const m of moves) {
+        const nb = this.board.map(r => r.slice());
+        const p = nb[m.fr][m.fc]; nb[m.fr][m.fc] = 0; nb[m.tr][m.tc] = (p === -1 && m.tr === 4) ? -2 : p;
+        if (m.cap) nb[m.cap[0]][m.cap[1]] = 0;
+        const sc = this.minimax(nb, depth - 1, -99999, 99999, false) + (m.cap ? 5 : 0);
+        if (sc > best) { best = sc; pick = m; }
+      }
+    }
+    this.execMove(pick);
+  },
+  checkWin() {
+    let c1 = 0, c2 = 0;
+    this.board.forEach(row => row.forEach(v => { if (v > 0) c1++; else if (v < 0) c2++; }));
+    document.getElementById('damCnt1').textContent = c1;
+    document.getElementById('damCnt2').textContent = c2;
+    const mNext = this.getAllMoves(this.board, this.turn);
+    if (c2 === 0 || (this.turn === -1 && !mNext.length)) {
+      this.over = true; App.declareWinner('dam', 0, '🔵 Pemain Biru Menang Dam 5×5!');
+    } else if (c1 === 0 || (this.turn === 1 && !mNext.length)) {
+      this.over = true; App.declareWinner('dam', 1, '🔴 Pemain Merah Menang Dam 5×5!');
+    }
+  },
+  updateHud() {
+    document.getElementById('arenaTurnInfo').textContent = this.turn === 1 ? '🔵 Giliran Biru' : '🔴 Giliran Merah';
+  },
+  draw() {
+    const cv = document.getElementById('damCanvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), W = cv.width, pad = 55, step = (W - pad * 2) / 4;
+    const flip = this.online && State.seatIndex === 1;
+    const pos = (r, c) => [pad + (flip ? 4 - c : c) * step, pad + (flip ? 4 - r : r) * step];
+
+    // Papan kayu 3D glossy
+    const bg = ctx.createLinearGradient(0, 0, W, W);
+    bg.addColorStop(0, '#5c2d0c'); bg.addColorStop(0.5, '#3b1c06'); bg.addColorStop(1, '#261003');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, W);
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 6; ctx.strokeRect(12, 12, W - 24, W - 24);
+
+    // Garis Alquerque 5x5 sesuai diagram
+    ctx.strokeStyle = 'rgba(253,224,71,0.75)'; ctx.lineWidth = 3;
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const [x1, y1] = pos(r, c);
+      for (const [dr, dc] of [[0,1],[1,0],[1,1],[1,-1]]) {
+        if (this.canEdge(r, c, dr, dc)) {
+          const [x2, y2] = pos(r + dr, c + dc);
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        }
+      }
+    }
+    // Titik pertemuan
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const [x, y] = pos(r, c);
+      ctx.beginPath(); ctx.arc(x, y, 6, 0, Math.PI * 2); ctx.fillStyle = '#fde68a'; ctx.fill();
+    }
+    // Highlight tujuan sah
+    for (const m of this.validMoves) {
+      const [x, y] = pos(m.tr, m.tc);
+      ctx.beginPath(); ctx.arc(x, y, 22, 0, Math.PI * 2);
+      ctx.fillStyle = m.cap ? 'rgba(244,63,94,0.45)' : 'rgba(56,189,248,0.42)'; ctx.fill();
+      ctx.strokeStyle = m.cap ? '#fb7185' : '#38bdf8'; ctx.lineWidth = 3; ctx.stroke();
+    }
+    // Bidak 3D
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const v = this.board[r][c]; if (!v) continue;
+      const [x, y] = pos(r, c);
+      const isSel = this.selected && this.selected[0] === r && this.selected[1] === c;
+      ctx.beginPath(); ctx.arc(x, y + 5, 22, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill();
+      const grad = ctx.createRadialGradient(x - 7, y - 8, 3, x, y, 22);
+      if (v > 0) { grad.addColorStop(0, '#bae6fd'); grad.addColorStop(0.5, '#0284c7'); grad.addColorStop(1, '#0c4a6e'); }
+      else { grad.addColorStop(0, '#fecdd3'); grad.addColorStop(0.5, '#e11d48'); grad.addColorStop(1, '#881337'); }
+      ctx.beginPath(); ctx.arc(x, y, 21, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+      ctx.lineWidth = isSel ? 4 : 2; ctx.strokeStyle = isSel ? '#fde047' : 'rgba(255,255,255,0.65)'; ctx.stroke();
+      if (Math.abs(v) === 2) {
+        ctx.font = '20px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('👑', x, y + 1);
+      }
+    }
+  },
+  syncIfHost() { if (this.online && State.isHost) Net.broadcast({ type: 'STATE', payload: this.snapshot() }); },
+  snapshot() { return { board: this.board, turn: this.turn, over: this.over }; },
+  applySnapshot(s) { this.board = s.board; this.turn = s.turn; this.over = s.over; this.draw(); this.updateHud(); }
+};
+
+/* =========================================================
+   GAME 2: ULAR TANGGA 3D (100 PETAK + TAKTIK DADU)
+   ========================================================= */
+const SnakeGame = {
+  players: [], turn: 0, dice: 1, rolling: false, over: false, online: false,
+  LADDERS: { 4: 25, 13: 46, 33: 49, 42: 63, 50: 69, 62: 81, 74: 92 },
+  SNAKES: { 27: 5, 40: 3, 43: 18, 54: 31, 66: 45, 76: 58, 89: 53, 97: 78 },
+  COLORS: ['#38bdf8', '#f43f5e', '#10b981', '#fbbf24'],
+  init(opts = {}) {
+    this.online = !!opts.online;
+    const n = opts.maxPlayers || 4;
+    this.players = Array.from({ length: n }, (_, i) => ({
+      name: i === 0 ? (State.user?.nickname || 'Kamu') : (this.online ? (State.roomPlayers[i]?.nick || `Pemain ${i+1}`) : `AI ${i}`),
+      pos: 1, color: this.COLORS[i], isAI: !this.online && i > 0, reroll: 2
+    }));
+    this.turn = 0; this.dice = 1; this.rolling = false; this.over = false;
+    document.getElementById('gameWorkspace').innerHTML = `
+      <div class="board-stage"><canvas id="snakeCanvas" class="board3d" width="540" height="540"></canvas></div>
+      <div class="side-panel">
+        <div id="snakeDiceBox" style="font-size:2.4rem;text-align:center;font-family:var(--font-logo);color:#fbbf24">🎲 1</div>
+        <button id="snakeRollBtn" class="btn3d gold" onclick="SnakeGame.roll(false)">🎲 Kocok Dadu</button>
+        <button id="snakeRerollBtn" class="btn3d purple sm" onclick="SnakeGame.roll(true)">⚡ Dadu Taktik (<span id="snakeReCnt">2</span>)</button>
+        <div id="snakeRoster"></div>
+      </div>`;
+    this.draw(); this.updateHud();
+  },
+  cellXY(num, W) {
+    const s = W / 10, idx = num - 1, row = Math.floor(idx / 10);
+    const col = row % 2 === 0 ? (idx % 10) : (9 - (idx % 10));
+    return [col * s + s / 2, W - (row * s + s / 2)];
+  },
+  roll(tactical) {
+    if (this.rolling || this.over) return;
+    const p = this.players[this.turn];
+    if (!this.online && p.isAI) return;
+    if (this.online && this.turn !== State.seatIndex) return UI.toast('Tunggu giliranmu!');
+    if (tactical && p.reroll <= 0) return UI.toast('Kesempatan Dadu Taktik habis!');
+    if (this.online && !State.isHost) { Net.broadcast({ type: 'ACTION', payload: { tactical } }); return; }
+    this.execRoll(tactical);
+  },
+  execRoll(tactical) {
+    this.rolling = true; SFX.dice();
+    const p = this.players[this.turn];
+    let val = 1 + Math.floor(Math.random() * 6);
+    if (tactical && p.reroll > 0) {
+      p.reroll--;
+      const alt = 1 + Math.floor(Math.random() * 6);
+      const score = v => { const t = p.pos + v; return this.LADDERS[t] ? 100 : (this.SNAKES[t] ? -50 : v); };
+      val = score(alt) > score(val) ? alt : val;
+    }
+    let ticks = 0;
+    const iv = setInterval(() => {
+      document.getElementById('snakeDiceBox').textContent = '🎲 ' + (1 + Math.floor(Math.random() * 6));
+      if (++ticks >= 7) {
+        clearInterval(iv);
+        this.dice = val;
+        document.getElementById('snakeDiceBox').textContent = '🎲 ' + val;
+        this.movePlayer(val);
+      }
+    }, 65);
+  },
+  movePlayer(val) {
+    const p = this.players[this.turn];
+    let nxt = p.pos + val;
+    if (nxt > 100) nxt = 100 - (nxt - 100);
+    p.pos = nxt; SFX.move();
+    if (this.LADDERS[p.pos]) {
+      UI.toast(`🪜 ${p.name} naik tangga ${p.pos} → ${this.LADDERS[p.pos]}!`);
+      p.pos = this.LADDERS[p.pos]; SFX.capture();
+    } else if (this.SNAKES[p.pos]) {
+      UI.toast(`🐍 ${p.name} digigit ular ${p.pos} → ${this.SNAKES[p.pos]}!`);
+      p.pos = this.SNAKES[p.pos]; SFX.err();
+    }
+    this.rolling = false;
+    if (p.pos === 100) {
+      this.over = true; this.draw(); this.updateHud(); this.syncIfHost();
+      App.declareWinner('ular', this.turn, `🏆 ${p.name} Menang Ular Tangga 3D!`);
+      return;
+    }
+    if (val !== 6) this.turn = (this.turn + 1) % this.players.length;
+    else UI.toast(`🎲 ${p.name} dapat 6! Jalan lagi!`);
+    this.draw(); this.updateHud(); this.syncIfHost();
+    if (!this.over && !this.online && this.players[this.turn].isAI) {
+      setTimeout(() => {
+        const ai = this.players[this.turn];
+        const useTac = (State.aiLevel === 'sulit' || State.aiLevel === 'extrim') && ai.reroll > 0 && Math.random() < 0.45;
+        this.execRoll(useTac);
+      }, 650);
+    }
+  },
+  updateHud() {
+    const cur = this.players[this.turn];
+    document.getElementById('arenaTurnInfo').textContent = `Giliran: ${cur.name}`;
+    document.getElementById('snakeReCnt').textContent = this.players[this.online ? State.seatIndex : 0]?.reroll || 0;
+    document.getElementById('snakeRoster').innerHTML = this.players.map((p, i) => `
+      <div class="list-row" style="border-color:${i===this.turn?p.color:'var(--border)'}">
+        <span><b style="color:${p.color}">●</b> ${p.name}</span><strong>Petak ${p.pos}</strong>
+      </div>`).join('');
+  },
+  draw() {
+    const cv = document.getElementById('snakeCanvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), W = cv.width, s = W / 10;
+    for (let i = 1; i <= 100; i++) {
+      const [cx, cy] = this.cellXY(i, W);
+      const x = cx - s / 2, y = cy - s / 2;
+      const alt = (Math.floor((i - 1) / 10) + ((i - 1) % 10)) % 2;
+      ctx.fillStyle = i === 100 ? '#ca8a04' : (alt ? '#1e293b' : '#0f172a');
+      ctx.fillRect(x, y, s, s);
+      ctx.strokeStyle = 'rgba(148,163,184,0.22)'; ctx.strokeRect(x, y, s, s);
+      ctx.fillStyle = i === 100 ? '#fff' : 'rgba(226,232,240,0.55)';
+      ctx.font = 'bold 11px sans-serif'; ctx.fillText(i === 100 ? '👑100' : i, x + 4, y + 13);
+    }
+    // Gambar Tangga 3D
+    Object.entries(this.LADDERS).forEach(([a, b]) => {
+      const [x1, y1] = this.cellXY(+a, W), [x2, y2] = this.cellXY(+b, W);
+      const ang = Math.atan2(y2 - y1, x2 - x1), dx = Math.cos(ang + Math.PI / 2) * 8, dy = Math.sin(ang + Math.PI / 2) * 8;
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(x1 + dx, y1 + dy); ctx.lineTo(x2 + dx, y2 + dy); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x1 - dx, y1 - dy); ctx.lineTo(x2 - dx, y2 - dy); ctx.stroke();
+      ctx.strokeStyle = '#fde68a'; ctx.lineWidth = 2.5;
+      for (let t = 0.15; t < 0.9; t += 0.18) {
+        const rx = x1 + (x2 - x1) * t, ry = y1 + (y2 - y1) * t;
+        ctx.beginPath(); ctx.moveTo(rx + dx, ry + dy); ctx.lineTo(rx - dx, ry - dy); ctx.stroke();
+      }
+    });
+    // Gambar Ular 3D
+    Object.entries(this.SNAKES).forEach(([a, b]) => {
+      const [x1, y1] = this.cellXY(+a, W), [x2, y2] = this.cellXY(+b, W);
+      const mx = (x1 + x2) / 2 + 24, my = (y1 + y2) / 2 - 18;
+      ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 10; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x1, y1 + 4); ctx.quadraticCurveTo(mx, my + 4, x2, y2 + 4); ctx.stroke();
+      ctx.strokeStyle = '#f43f5e'; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(mx, my, x2, y2); ctx.stroke();
+      ctx.fillStyle = '#fb7185'; ctx.beginPath(); ctx.arc(x1, y1, 8, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x1 - 3, y1 - 2, 2, 0, Math.PI * 2); ctx.arc(x1 + 3, y1 - 2, 2, 0, Math.PI * 2); ctx.fill();
+    });
+    // Pion 3D
+    this.players.forEach((p, idx) => {
+      const [cx, cy] = this.cellXY(p.pos, W);
+      const ox = (idx % 2 === 0 ? -9 : 9), oy = (idx < 2 ? -8 : 8);
+      ctx.beginPath(); ctx.arc(cx + ox, cy + oy + 3, 10, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(cx + ox, cy + oy, 10, 0, Math.PI * 2); ctx.fillStyle = p.color; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
+    });
+  },
+  syncIfHost() { if (this.online && State.isHost) Net.broadcast({ type: 'STATE', payload: { players: this.players, turn: this.turn, dice: this.dice, over: this.over } }); },
+  applySnapshot(s) { this.players = s.players; this.turn = s.turn; this.dice = s.dice; this.over = s.over; document.getElementById('snakeDiceBox').textContent = '🎲 ' + s.dice; this.draw(); this.updateHud(); }
+};
+
+/* =========================================================
+   GAME 3: LUDO HEXA 3D (2–6 PEMAIN SECARA DINAMIS!)
+   ========================================================= */
+const LudoGame = {
+  players: [], turn: 0, dice: 0, awaitingMove: false, over: false, online: false,
+  COLORS: ['#f43f5e', '#38bdf8', '#10b981', '#fbbf24', '#a855f7', '#06b6d4'],
+  SEAT_MAP: { 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 3, 4], 6: [0, 1, 2, 3, 4, 5] },
+  SAFE: [0, 8, 12, 20, 24, 32, 36, 44, 48, 56, 60, 68],
+  init(opts = {}) {
+    this.online = !!opts.online;
+    const n = Math.min(6, Math.max(2, opts.maxPlayers || 4));
+    const seats = this.SEAT_MAP[n];
+    this.players = seats.map((sector, i) => ({
+      sector, color: this.COLORS[sector],
+      name: i === 0 ? (State.user?.nickname || 'Kamu') : (this.online ? (State.roomPlayers[i]?.nick || `Pemain ${i+1}`) : `AI ${i}`),
+      isAI: !this.online && i > 0,
+      tokens: [-1, -1, -1, -1] // -1: Base, 0..71: Jalur utama relatif, 72..76: Home stretch, 77: FINISH!
+    }));
+    this.turn = 0; this.dice = 0; this.awaitingMove = false; this.over = false;
+    document.getElementById('gameWorkspace').innerHTML = `
+      <div class="board-stage"><canvas id="ludoCanvas" class="board3d" width="540" height="540"></canvas></div>
+      <div class="side-panel">
+        <div id="ludoDiceBox" style="font-size:2.2rem;text-align:center;font-family:var(--font-logo);color:#fbbf24">🎲 -</div>
+        <button id="ludoRollBtn" class="btn3d gold" onclick="LudoGame.roll()">🎲 Kocok Dadu</button>
+        <div class="small-muted">Klik pion menyala untuk melangkah. Dadu 6 keluar base &amp; bonus jalan!</div>
+        <div id="ludoRoster"></div>
+      </div>`;
+    document.getElementById('ludoCanvas').addEventListener('pointerdown', e => this.onClick(e));
+    this.draw(); this.updateHud();
+  },
+  trackXY(idx72, W) {
+    const cx = W / 2, cy = W / 2, R = W * 0.41;
+    const ang = (idx72 / 72) * Math.PI * 2 - Math.PI / 2;
+    return [cx + Math.cos(ang) * R, cy + Math.sin(ang) * R];
+  },
+  tokenXY(p, ti, W) {
+    const cx = W / 2, cy = W / 2, step = p.tokens[ti];
+    const baseAng = (p.sector / 6) * Math.PI * 2 - Math.PI / 2;
+    if (step === -1) {
+      const br = W * 0.28, a = baseAng + (ti - 1.5) * 0.17;
+      return [cx + Math.cos(a) * br, cy + Math.sin(a) * br];
+    }
+    if (step >= 77) return [cx + Math.cos(baseAng) * 16, cy + Math.sin(baseAng) * 16];
+    if (step >= 72) {
+      const k = step - 72; // 0..4
+      const r = W * 0.34 - k * (W * 0.056);
+      return [cx + Math.cos(baseAng) * r, cy + Math.sin(baseAng) * r];
+    }
+    const gIdx = (p.sector * 12 + step) % 72;
+    return this.trackXY(gIdx, W);
+  },
+  validTokens(p, d) {
+    return p.tokens.map((st, i) => {
+      if (st === -1) return d === 6 ? i : -1;
+      if (st + d <= 77) return i;
+      return -1;
+    }).filter(i => i >= 0);
+  },
+  roll() {
+    if (this.awaitingMove || this.over) return;
+    if (!this.online && this.players[this.turn].isAI) return;
+    if (this.online && this.turn !== State.seatIndex) return UI.toast('Bukan giliranmu!');
+    if (this.online && !State.isHost) { Net.broadcast({ type: 'ACTION', payload: { act: 'ROLL' } }); return; }
+    this.execRoll();
+  },
+  execRoll() {
+    SFX.dice();
+    this.dice = 1 + Math.floor(Math.random() * 6);
+    document.getElementById('ludoDiceBox').textContent = '🎲 ' + this.dice;
+    const p = this.players[this.turn];
+    const valids = this.validTokens(p, this.dice);
+    if (!valids.length) {
+      UI.toast(`${p.name} dapat ${this.dice} (tidak ada pion bisa jalan).`);
+      this.nextTurn(false); return;
+    }
+    this.awaitingMove = true; this.draw(); this.syncIfHost();
+    if (!this.online && p.isAI) setTimeout(() => this.aiChoose(valids), 480);
+    else if (valids.length === 1) setTimeout(() => this.execMove(valids[0]), 300);
+  },
+  onClick(e) {
+    if (!this.awaitingMove || this.over) return;
+    if (!this.online && this.players[this.turn].isAI) return;
+    if (this.online && this.turn !== State.seatIndex) return;
+    const cv = document.getElementById('ludoCanvas'), rect = cv.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * (cv.width / rect.width), y = (e.clientY - rect.top) * (cv.height / rect.height);
+    const p = this.players[this.turn], valids = this.validTokens(p, this.dice);
+    for (const ti of valids) {
+      const [tx, ty] = this.tokenXY(p, ti, cv.width);
+      if (Math.hypot(x - tx, y - ty) <= 22) {
+        if (this.online && !State.isHost) Net.broadcast({ type: 'ACTION', payload: { act: 'MOVE', ti } });
+        else this.execMove(ti);
+        return;
+      }
+    }
+  },
+  aiChoose(valids) {
+    const p = this.players[this.turn];
+    if (State.aiLevel === 'mudah') { this.execMove(valids[Math.floor(Math.random() * valids.length)]); return; }
+    let bestTi = valids[0], bestScore = -999;
+    for (const ti of valids) {
+      const st = p.tokens[ti], nxt = st === -1 ? 0 : st + this.dice;
+      let sc = nxt === 77 ? 120 : (st === -1 ? 60 : nxt);
+      if (nxt < 72) {
+        const gIdx = (p.sector * 12 + nxt) % 72;
+        if (this.SAFE.includes(gIdx)) sc += 28;
+        this.players.forEach((op, oi) => {
+          if (oi === this.turn) return;
+          op.tokens.forEach(ost => {
+            if (ost >= 0 && ost < 72 && ((op.sector * 12 + ost) % 72) === gIdx && !this.SAFE.includes(gIdx)) sc += 95;
+          });
+        });
+      }
+      if (sc > bestScore) { bestScore = sc; bestTi = ti; }
+    }
+    this.execMove(bestTi);
+  },
+  execMove(ti) {
+    const p = this.players[this.turn];
+    const st = p.tokens[ti];
+    p.tokens[ti] = st === -1 ? 0 : st + this.dice;
+    let bonus = this.dice === 6;
+    if (p.tokens[ti] === 77) { UI.toast(`⭐ Pion ${p.name} masuk FINISH!`); bonus = true; SFX.capture(); }
+    else SFX.move();
+    // Cek makan pion lawan di jalur utama
+    if (p.tokens[ti] >= 0 && p.tokens[ti] < 72) {
+      const gIdx = (p.sector * 12 + p.tokens[ti]) % 72;
+      if (!this.SAFE.includes(gIdx)) {
+        this.players.forEach((op, oi) => {
+          if (oi === this.turn) return;
+          op.tokens.forEach((ost, oti) => {
+            if (ost >= 0 && ost < 72 && ((op.sector * 12 + ost) % 72) === gIdx) {
+              op.tokens[oti] = -1; bonus = true; SFX.capture();
+              UI.toast(`💥 ${p.name} memulangkan pion ${op.name}!`);
+            }
+          });
+        });
+      }
+    }
+    this.awaitingMove = false;
+    if (p.tokens.every(t => t === 77)) {
+      this.over = true; this.draw(); this.updateHud(); this.syncIfHost();
+      App.declareWinner('ludo', this.turn, `👑 ${p.name} Menang Ludo Hexa!`);
+      return;
+    }
+    this.nextTurn(bonus);
+  },
+  nextTurn(bonus) {
+    if (!bonus) this.turn = (this.turn + 1) % this.players.length;
+    this.draw(); this.updateHud(); this.syncIfHost();
+    if (!this.over && !this.online && this.players[this.turn].isAI) setTimeout(() => this.execRoll(), 550);
+  },
+  updateHud() {
+    const cur = this.players[this.turn];
+    document.getElementById('arenaTurnInfo').textContent = `Giliran: ${cur.name}`;
+    document.getElementById('ludoRoster').innerHTML = this.players.map((p, i) => `
+      <div class="list-row" style="border-color:${i===this.turn?p.color:'var(--border)'}">
+        <span><b style="color:${p.color}">●</b> ${p.name}</span>
+        <strong>${p.tokens.filter(t => t === 77).length}/4 👑</strong>
+      </div>`).join('');
+  },
+  draw() {
+    const cv = document.getElementById('ludoCanvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), W = cv.width, cx = W / 2, cy = W / 2;
+    const bg = ctx.createRadialGradient(cx, cy, 30, cx, cy, W * 0.52);
+    bg.addColorStop(0, '#1e293b'); bg.addColorStop(1, '#090f24');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, W, W);
+
+    // 72 Petak jalur utama melingkar
+    for (let i = 0; i < 72; i++) {
+      const [x, y] = this.trackXY(i, W);
+      const isStart = i % 12 === 0;
+      const isSafe = this.SAFE.includes(i);
+      ctx.beginPath(); ctx.arc(x, y, isStart ? 9.5 : 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = isStart ? this.COLORS[i / 12] : (isSafe ? '#fde047' : '#334155');
+      ctx.fill(); ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1.2; ctx.stroke();
+    }
+    // Jalur Home Stretch 6 warna
+    for (let s = 0; s < 6; s++) {
+      const ang = (s / 6) * Math.PI * 2 - Math.PI / 2;
+      for (let k = 0; k < 5; k++) {
+        const r = W * 0.34 - k * (W * 0.056);
+        ctx.beginPath(); ctx.arc(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r, 8, 0, Math.PI * 2);
+        ctx.fillStyle = this.COLORS[s]; ctx.globalAlpha = 0.55; ctx.fill(); ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+      }
+    }
+    // Mahkota Tengah
+    ctx.beginPath(); ctx.arc(cx, cy, 32, 0, Math.PI * 2);
+    ctx.fillStyle = '#d97706'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#fde047'; ctx.stroke();
+    ctx.font = '24px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('👑', cx, cy + 1);
+
+    // Pion 3D
+    const activeValids = this.awaitingMove ? this.validTokens(this.players[this.turn], this.dice) : [];
+    this.players.forEach((p, pi) => {
+      p.tokens.forEach((st, ti) => {
+        const [x, y] = this.tokenXY(p, ti, W);
+        const hi = pi === this.turn && activeValids.includes(ti);
+        ctx.beginPath(); ctx.arc(x, y + 3, 11, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(x, y, hi ? 13 : 10, 0, Math.PI * 2); ctx.fillStyle = p.color; ctx.fill();
+        ctx.lineWidth = hi ? 3.5 : 2; ctx.strokeStyle = hi ? '#fde047' : '#fff'; ctx.stroke();
+      });
+    });
+  },
+  syncIfHost() { if (this.online && State.isHost) Net.broadcast({ type: 'STATE', payload: { players: this.players, turn: this.turn, dice: this.dice, awaitingMove: this.awaitingMove, over: this.over } }); },
+  applySnapshot(s) { this.players = s.players; this.turn = s.turn; this.dice = s.dice; this.awaitingMove = s.awaitingMove; this.over = s.over; document.getElementById('ludoDiceBox').textContent = '🎲 ' + (s.dice || '-'); this.draw(); this.updateHud(); }
+};
+  /* =========================================================
+   GAME 4: KARTU JENDERAL (2–4 PEMAIN, FULL ATURAN KHUSUS)
+   ========================================================= */
+const JenderalGame = {
+  SUITS: ['♣', '♦', '♥', '♠'],
+  // Nilai kartu: 2..14 (11=J,12=Q,13=K,14=A), 98=Joker Hitam, 99=Joker Merah
+  SINGLE_RANK: { 3:1, 4:2, 5:3, 6:4, 7:5, 8:6, 9:7, 10:8, 11:9, 12:10, 13:11, 14:12, 2:13, 98:14, 99:14 },
+  TRIS_RANK:   { 2:1, 3:2, 4:3, 5:4, 6:5, 7:6, 8:7, 9:8, 10:9, 11:10, 12:11, 13:12, 14:13 },
+  players: [], turn: 0, phase: 'PLAY', // OPENING_TRIS | PLAY
+  openingDecided: [], openingDrops: [],
+  tableCombo: null, lastPlayIdx: -1, passedCount: 0,
+  selectedIds: [], hintIds: [], mustPlayCardId: null,
+  over: false, online: false, cardCount: 10,
+
+  lbl(v) { return v === 98 ? 'JK' : v === 99 ? 'JK' : ({ 11:'J', 12:'Q', 13:'K', 14:'A' }[v] || String(v)); },
+  isRed(c) { return c.val === 99 || c.suit === '♥' || c.suit === '♦'; },
+  isJoker(c) { return c.val === 98 || c.val === 99; },
+
+  ultraShuffle(arr) {
+    const a = arr.slice();
+    const rand = n => {
+      try { const u = new Uint32Array(1); crypto.getRandomValues(u); return u[0] % n; }
+      catch (_) { return Math.floor(Math.random() * n); }
+    };
+    for (let pass = 0; pass < 5; pass++) {
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = rand(i + 1);
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+    }
+    return a;
+  },
+  buildDeck() {
+    const d = [];
+    for (const s of this.SUITS) for (let v = 2; v <= 14; v++) d.push({ id: `${v}${s}`, val: v, suit: s });
+    d.push({ id: 'JB', val: 98, suit: '♠♣' }); // Joker Hitam
+    d.push({ id: 'JR', val: 99, suit: '♥♦' }); // Joker Merah
+    return this.ultraShuffle(d);
+  },
+  init(opts = {}) {
+    this.online = !!opts.online;
+    const n = Math.min(4, Math.max(2, opts.maxPlayers || 4));
+    this.cardCount = n < 4 ? (opts.cardCount || 10) : 13;
+    const deck = this.buildDeck();
+    this.players = Array.from({ length: n }, (_, i) => ({
+      name: i === 0 ? (State.user?.nickname || 'Kamu') : (this.online ? (State.roomPlayers[i]?.nick || `Pemain ${i+1}`) : `AI ${i}`),
+      isAI: !this.online && i > 0,
+      hand: []
+    }));
+    const dealTotal = n === 4 ? deck.length : Math.min(deck.length, n * this.cardCount);
+    for (let i = 0; i < dealTotal; i++) this.players[i % n].hand.push(deck[i]);
+    this.players.forEach(p => this.sortHand(p.hand));
+
+    this.tableCombo = null; this.lastPlayIdx = -1; this.passedCount = 0;
+    this.selectedIds = []; this.hintIds = []; this.mustPlayCardId = null; this.over = false;
+
+    // Cek Ronde 1 (Permainan Pertama) vs Ronde 2+
+    if (State.roundNumber === 1) {
+      this.phase = 'OPENING_TRIS';
+      this.openingDecided = Array(n).fill(false);
+      this.openingDrops = [];
+      this.turn = 0;
+      this.render();
+      this.processOpeningAI();
+    } else {
+      this.phase = 'PLAY';
+      this.turn = State.lastWinnerIdx % n;
+      this.render();
+      UI.toast(`🏆 Ronde ${State.roundNumber}: ${this.players[this.turn].name} bebas menjatuhkan kartu pembuka!`);
+      this.triggerAIIfNeeded();
+    }
+  },
+  sortHand(hand) {
+    hand.sort((a, b) => (this.SINGLE_RANK[a.val] - this.SINGLE_RANK[b.val]) || a.suit.localeCompare(b.suit));
+  },
+  classify(cards) {
+    if (!cards.length) return null;
+    if (cards.length === 1) {
+      const c = cards[0];
+      return { type: this.isJoker(c) ? 'JOKER' : 'SINGLE', cards, rank: this.SINGLE_RANK[c.val], color: this.isRed(c) ? 'red' : 'black' };
+    }
+    const noJoker = cards.every(c => !this.isJoker(c));
+    if (cards.length === 3 && noJoker && cards.every(c => c.val === cards[0].val)) {
+      return { type: 'TRIS', cards, rank: this.TRIS_RANK[cards[0].val] };
+    }
+    if (cards.length === 4 && noJoker && cards.every(c => c.val === cards[0].val)) {
+      return { type: 'JENDERAL', cards, rank: this.TRIS_RANK[cards[0].val] };
+    }
+    // TANGGA: minimal 3 kartu lambang sama, berurutan 2,3,4...10,J,Q,K,A (2 terkecil!)
+    if (cards.length >= 3 && noJoker && cards.every(c => c.suit === cards[0].suit)) {
+      const vals = cards.map(c => c.val).sort((a, b) => a - b);
+      let ok = true;
+      for (let i = 1; i < vals.length; i++) if (vals[i] !== vals[i - 1] + 1) ok = false;
+      if (ok) return { type: 'TANGGA', cards, len: cards.length, rank: vals[vals.length - 1] };
+    }
+    return null;
+  },
+  canBeat(combo, table, playerHand) {
+    if (!combo) return false;
+    if (!table) return true;
+    // Melawan Joker: HANYA Jenderal, TAPI pemilik Joker tidak boleh pakai Jenderal melawan Joker lawan!
+    if (table.type === 'JOKER') {
+      if (combo.type !== 'JENDERAL') return false;
+      const ownsJoker = playerHand.some(c => this.isJoker(c));
+      if (ownsJoker) return false;
+      return true;
+    }
+    // Melawan Kartu Truf 2: HANYA Joker sesuai warna!
+    if (table.type === 'SINGLE' && table.cards[0].val === 2) {
+      if (combo.type !== 'JOKER') return false;
+      return combo.color === table.color; // Joker Hitam -> 2 Hitam, Joker Merah -> 2 Merah
+    }
+    // Melawan Single 3..A
+    if (table.type === 'SINGLE') {
+      if (combo.type === 'SINGLE') return combo.rank > table.rank;
+      return false;
+    }
+    if (table.type === 'TRIS') return combo.type === 'TRIS' && combo.rank > table.rank;
+    if (table.type === 'TANGGA') return combo.type === 'TANGGA' && combo.len === table.len && combo.rank > table.rank;
+    if (table.type === 'JENDERAL') return combo.type === 'JENDERAL' && combo.rank > table.rank;
+    return false;
+  },
+  findCombos(hand, targetType) {
+    const res = [];
+    const byVal = {};
+    hand.forEach(c => { if (!this.isJoker(c)) (byVal[c.val] = byVal[c.val] || []).push(c); });
+    if (targetType === 'TRIS') {
+      Object.values(byVal).forEach(g => { if (g.length >= 3) res.push(g.slice(0, 3)); });
+    } else if (targetType === 'JENDERAL') {
+      Object.values(byVal).forEach(g => { if (g.length === 4) res.push(g); });
+    } else if (targetType === 'TANGGA') {
+      this.SUITS.forEach(s => {
+        const sc = hand.filter(c => c.suit === s && !this.isJoker(c)).sort((a, b) => a.val - b.val);
+        let run = [];
+        for (const c of sc) {
+          if (!run.length || c.val === run[run.length - 1].val + 1) run.push(c);
+          else { if (run.length >= 3) res.push(run); run = [c]; }
+        }
+        if (run.length >= 3) res.push(run);
+      });
+    }
+    return res;
+  },
+  identify(type) {
+    const me = this.players[this.mySeat()];
+    const found = this.findCombos(me.hand, type);
+    if (!found.length) { SFX.err(); return UI.toast(`Tidak ada ${type} di tanganmu.`); }
+    this.selectedIds = found[0].map(c => c.id);
+    this.hintIds = this.selectedIds.slice();
+    SFX.card(); UI.toast(`🔍 Ditemukan ${found.length} kombinasi ${type}!`);
+    this.render();
+  },
+  mySeat() { return this.online ? State.seatIndex : 0; },
+
+  /* --- FASE PEMBUKAAN TRIS (RONDE 1) --- */
+  processOpeningAI() {
+    this.players.forEach((p, idx) => {
+      if (!p.isAI) return;
+      const trises = this.findCombos(p.hand, 'TRIS');
+      this.openingDecided[idx] = true;
+      if (trises.length && (State.aiLevel !== 'mudah' || Math.random() < 0.6)) {
+        trises.sort((a, b) => this.TRIS_RANK[b[0].val] - this.TRIS_RANK[a[0].val]);
+        const drop = trises[0];
+        p.hand = p.hand.filter(c => !drop.includes(c));
+        this.openingDrops.push({ idx, rank: this.TRIS_RANK[drop[0].val], cards: drop });
+      }
+    });
+    this.checkOpeningDone();
+  },
+  humanOpeningAction(dropTris) {
+    const seat = this.mySeat();
+    if (this.openingDecided[seat]) return;
+    if (dropTris) {
+      const me = this.players[seat];
+      const chosen = me.hand.filter(c => this.selectedIds.includes(c.id));
+      const cl = this.classify(chosen);
+      if (!cl || cl.type !== 'TRIS') return UI.toast('Pilih tepat 3 kartu sama (Tris) atau klik tombol Cek Tris!');
+      me.hand = me.hand.filter(c => !this.selectedIds.includes(c.id));
+      this.openingDrops.push({ idx: seat, rank: cl.rank, cards: chosen });
+      this.selectedIds = []; SFX.card();
+    }
+    this.openingDecided[seat] = true;
+    this.checkOpeningDone();
+  },
+  checkOpeningDone() {
+    if (!this.openingDecided.every(Boolean)) { this.render(); return; }
+    this.phase = 'PLAY';
+    if (this.openingDrops.length > 0) {
+      this.openingDrops.sort((a, b) => b.rank - a.rank);
+      const win = this.openingDrops[0];
+      this.turn = win.idx;
+      this.tableCombo = null; // Pemenang Tris tertinggi bebas menjatuhkan kartu apa saja!
+      UI.toast(`🔥 Tris tertinggi: ${this.players[win.idx].name}! Bebas jatuhkan kartu pembuka.`);
+    } else {
+      // Tidak ada yang jatuhkan Tris -> wajib 3 Keriting (3♣)
+      let starter = -1, cardId = '3♣';
+      this.players.forEach((p, i) => { if (p.hand.some(c => c.id === '3♣')) starter = i; });
+      if (starter === -1) {
+        // Jika 3♣ tidak terbagi di mode <4 pemain, cari kartu tunggal terendah
+        let lowRank = 99;
+        this.players.forEach((p, i) => p.hand.forEach(c => {
+          if (this.SINGLE_RANK[c.val] < lowRank) { lowRank = this.SINGLE_RANK[c.val]; starter = i; cardId = c.id; }
+        }));
+      }
+      this.turn = starter;
+      this.mustPlayCardId = cardId;
+      UI.toast(`♣ Tidak ada Tris! ${this.players[starter].name} wajib mulai dengan ${cardId}.`);
+    }
+    this.render(); this.triggerAIIfNeeded();
+  },
+
+  toggleSelect(id) {
+    const idx = this.selectedIds.indexOf(id);
+    if (idx >= 0) this.selectedIds.splice(idx, 1);
+    else this.selectedIds.push(id);
+    SFX.click(); this.render();
+  },
+  humanPlay() {
+    if (this.over || this.phase !== 'PLAY') return;
+    const seat = this.mySeat();
+    if (this.turn !== seat) return UI.toast('Tunggu giliranmu!');
+    const p = this.players[seat];
+    const chosen = p.hand.filter(c => this.selectedIds.includes(c.id));
+    if (!chosen.length) return UI.toast('Pilih kartu yang ingin dijatuhkan.');
+    if (this.mustPlayCardId && !chosen.some(c => c.id === this.mustPlayCardId)) {
+      return UI.toast(`Wajib menjatuhkan kartu ${this.mustPlayCardId}!`);
+    }
+    const combo = this.classify(chosen);
+    if (!combo) return UI.toast('Kombinasi kartu tidak sah! Gunakan Tunggal, Tris, Tangga, atau Jenderal.');
+    if (!this.canBeat(combo, this.tableCombo, p.hand)) {
+      if (this.tableCombo?.type === 'JOKER' && combo.type === 'JENDERAL' && p.hand.some(c => this.isJoker(c))) {
+        SFX.err(); return UI.toast('⛔ Pemilik kartu Joker tidak boleh menjatuhkan Jenderal melawan Joker lawan!');
+      }
+      SFX.err(); return UI.toast('Kartu tidak cukup kuat atau jenis tidak cocok!');
+    }
+    this.execPlay(seat, chosen, combo);
+  },
+  humanPass() {
+    if (this.over || this.phase !== 'PLAY') return;
+    const seat = this.mySeat();
+    if (this.turn !== seat) return;
+    if (!this.tableCombo) return UI.toast('Kamu sedang bebas jalan, tidak bisa Lewat!');
+    this.execPass(seat);
+  },
+  execPlay(seat, cards, combo) {
+    const p = this.players[seat];
+    const ids = new Set(cards.map(c => c.id));
+    p.hand = p.hand.filter(c => !ids.has(c.id));
+    this.tableCombo = combo;
+    this.lastPlayIdx = seat;
+    this.passedCount = 0;
+    this.mustPlayCardId = null;
+    this.selectedIds = []; this.hintIds = [];
+    SFX.card();
+
+    // Aturan Khusus Kartu Jenderal: Ronde 1 lanjut, Ronde 2+ langsung MENANG!
+    if (combo.type === 'JENDERAL') {
+      SFX.capture();
+      if (State.roundNumber >= 2) {
+        this.over = true; State.lastWinnerIdx = seat; this.render();
+        App.declareWinner('jenderal', seat, `👑 JENDERAL di Ronde ${State.roundNumber}! ${p.name} LANGSUNG MENANG!`);
+        return;
+      } else {
+        UI.toast(`💥 ${p.name} jatuhkan JENDERAL! (Ronde 1: permainan tetap lanjut)`);
+      }
+    }
+    if (p.hand.length === 0) {
+      this.over = true; State.lastWinnerIdx = seat; this.render();
+      App.declareWinner('jenderal', seat, `🏆 ${p.name} menghabiskan kartu & Menang!`);
+      return;
+    }
+    // Jalan ke arah KANAN (seat + 1)
+    this.turn = (seat + 1) % this.players.length;
+    this.render(); this.syncIfHost(); this.triggerAIIfNeeded();
+  },
+  execPass(seat) {
+    this.passedCount++;
+    UI.toast(`⏭️ ${this.players[seat].name} Lewat`);
+    const next = (seat + 1) % this.players.length;
+    if (next === this.lastPlayIdx || this.passedCount >= this.players.length - 1) {
+      this.tableCombo = null; this.passedCount = 0;
+      this.turn = this.lastPlayIdx;
+      UI.toast(`✨ Semua lewat! ${this.players[this.turn].name} bebas jalan lagi.`);
+    } else {
+      this.turn = next;
+    }
+    this.render(); this.syncIfHost(); this.triggerAIIfNeeded();
+  },
+  triggerAIIfNeeded() {
+    if (this.over || this.online) return;
+    if (this.players[this.turn]?.isAI) setTimeout(() => this.aiTurn(), 750);
+  },
+  aiTurn() {
+    const seat = this.turn, p = this.players[seat];
+    if (this.mustPlayCardId) {
+      const c = p.hand.find(x => x.id === this.mustPlayCardId) || p.hand[0];
+      this.execPlay(seat, [c], this.classify([c])); return;
+    }
+    // Kumpulkan semua kandidat langkah sah
+    const candidates = [];
+    // Jenderal
+    this.findCombos(p.hand, 'JENDERAL').forEach(g => { const cl = this.classify(g); if (this.canBeat(cl, this.tableCombo, p.hand)) candidates.push({ cards: g, combo: cl }); });
+    // Tangga
+    this.findCombos(p.hand, 'TANGGA').forEach(g => { const cl = this.classify(g); if (this.canBeat(cl, this.tableCombo, p.hand)) candidates.push({ cards: g, combo: cl }); });
+    // Tris
+    this.findCombos(p.hand, 'TRIS').forEach(g => { const cl = this.classify(g); if (this.canBeat(cl, this.tableCombo, p.hand)) candidates.push({ cards: g, combo: cl }); });
+    // Single / Joker
+    p.hand.forEach(c => { const cl = this.classify([c]); if (this.canBeat(cl, this.tableCombo, p.hand)) candidates.push({ cards: [c], combo: cl }); });
+
+    if (!candidates.length) { this.execPass(seat); return; }
+    // Strategi AI berdasarkan level
+    if (State.roundNumber >= 2) {
+      const jend = candidates.find(x => x.combo.type === 'JENDERAL');
+      if (jend && State.aiLevel !== 'mudah') { this.execPlay(seat, jend.cards, jend.combo); return; }
+    }
+    if (State.aiLevel === 'mudah') {
+      const pick = candidates[Math.floor(Math.random() * candidates.length)];
+      this.execPlay(seat, pick.cards, pick.combo); return;
+    }
+    // Sulit / Extrim: prioritaskan buang kombo tangga/tris saat bebas jalan, hemat 2 & Joker
+    candidates.sort((a, b) => {
+      if (!this.tableCombo && (State.aiLevel === 'sulit' || State.aiLevel === 'extrim')) {
+        if (b.cards.length !== a.cards.length) return b.cards.length - a.cards.length;
+      }
+      return a.combo.rank - b.combo.rank;
+    });
+    const pick = candidates[0];
+    this.execPlay(seat, pick.cards, pick.combo);
+  },
+  cardHtml(c, clickable, mini = false) {
+    const cls = ['pcard', mini ? 'mini' : '', this.isRed(c) ? 'red' : '', c.val === 98 ? 'joker-b' : '', c.val === 99 ? 'joker-r' : '',
+      !mini && this.selectedIds.includes(c.id) ? 'selected' : '', !mini && this.hintIds.includes(c.id) ? 'hint' : ''].join(' ');
+    const act = clickable ? `onclick="JenderalGame.toggleSelect('${c.id}')"` : '';
+    const mid = this.isJoker(c) ? '🃏' : c.suit;
+    return `<div class="${cls}" ${act}>
+      <div style="font-size:.78rem;line-height:1">${this.lbl(c.val)}<br>${this.isJoker(c)?'':c.suit}</div>
+      <div style="text-align:center;font-size:${mini?'1rem':'1.35rem'}">${mid}</div>
+      <div style="font-size:.72rem;text-align:right;opacity:.75">${this.lbl(c.val)}</div>
+    </div>`;
+  },
+  render() {
+    const meIdx = this.mySeat(), n = this.players.length;
+    document.getElementById('arenaTurnInfo').textContent = this.phase === 'OPENING_TRIS'
+      ? '🔥 Fase Tris Pembuka' : `➡️ Giliran: ${this.players[this.turn]?.name || ''}`;
+    // Urutan lawan searah ke kanan
+    const opps = [];
+    for (let k = 1; k < n; k++) opps.push({ idx: (meIdx + k) % n, p: this.players[(meIdx + k) % n], dir: k === 1 ? '➡️ Kanan' : '' });
+    const me = this.players[meIdx];
+    const pileHtml = this.tableCombo
+      ? this.tableCombo.cards.map(c => this.cardHtml(c, false, true)).join('')
+      : `<span class="small-muted">${this.phase === 'OPENING_TRIS' ? 'Pilih Tris untuk dibuka atau Lewat' : 'Meja Kosong — Bebas Jatuhkan Kartu!'}</span>`;
+
+    const openingBtns = this.phase === 'OPENING_TRIS'
+      ? `<button class="btn3d gold sm" onclick="JenderalGame.humanOpeningAction(true)">🔥 Jatuhkan Tris</button>
+         <button class="btn3d dark sm" onclick="JenderalGame.humanOpeningAction(false)">⏭️ Tidak Ada / Lewat</button>`
+      : `<button class="btn3d emerald sm" onclick="JenderalGame.humanPlay()" ${this.turn!==meIdx?'disabled':''}>🃏 Jatuhkan</button>
+         <button class="btn3d rose sm" onclick="JenderalGame.humanPass()" ${this.turn!==meIdx||!this.tableCombo?'disabled':''}>⏭️ Lewat</button>`;
+
+    document.getElementById('gameWorkspace').innerHTML = `
+      <div class="jend-arena">
+        <div class="jend-opps">
+          ${opps.map(o => `
+            <div class="jend-seat ${this.turn===o.idx && this.phase==='PLAY'?'active-turn':''}">
+              <div style="font-size:.78rem;font-weight:800">${o.p.name} ${o.dir}</div>
+              <div style="color:#fbbf24;font-weight:800;font-size:.82rem">🂠 ${o.p.hand.length} Kartu</div>
+            </div>`).join('')}
+        </div>
+        <div class="jend-center">
+          <div class="small-muted" style="color:#fde68a;font-weight:700">
+            ${this.tableCombo ? `Di Meja: ${this.tableCombo.type} (${this.players[this.lastPlayIdx]?.name})` : 'Arah Permainan ➔ Kanan'}
+          </div>
+          <div class="played-pile">${pileHtml}</div>
+          <div class="jend-controls">
+            <button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS')">🔍 Tris</button>
+            <button class="btn3d purple sm" onclick="JenderalGame.identify('TANGGA')">🔍 Tangga</button>
+            <button class="btn3d gold sm" onclick="JenderalGame.identify('JENDERAL')">🔍 Jenderal</button>
+            ${openingBtns}
+          </div>
+        </div>
+        <div>
+          <div class="flex-between" style="padding:0 6px">
+            <strong style="font-size:.82rem;color:${this.turn===meIdx?'#fde047':'#fff'}">✋ Tanganmu (${me.hand.length} kartu)</strong>
+            <span class="small-muted" style="color:#a7f3d0">${State.roundNumber>=2?'⚡ Ronde 2+: Jenderal = Langsung Menang!':'Ronde 1: Jenderal = Lanjut'}</span>
+          </div>
+          <div class="hand-tray">${me.hand.map(c => this.cardHtml(c, true, false)).join('')}</div>
+        </div>
+      </div>`;
+  },
+  syncIfHost() {
+    if (this.online && State.isHost) {
+      Net.broadcast({ type: 'STATE', payload: { players: this.players, turn: this.turn, phase: this.phase, tableCombo: this.tableCombo, lastPlayIdx: this.lastPlayIdx, passedCount: this.passedCount, over: this.over } });
+    }
+  },
+  applySnapshot(s) { Object.assign(this, s); this.render(); }
+};
+
+/* =========================================================
+   APP CONTROLLER — SESI, SKOR, REGISTRASI & BOOTSTRAP
+   ========================================================= */
+const App = {
+  lastOpts: {},
+  init() {
+    document.body.classList.add('force-portrait');
+    const saved = localStorage.getItem('qp_user');
+    if (saved) {
+      try { State.user = JSON.parse(saved); } catch (_) {}
+    }
+    if (!State.user) {
+      UI.openModal('modalRegister');
+    } else {
+      UI.renderProfile();
+      this.refreshProfileFromDB();
+    }
+    UI.setMode(navigator.onLine ? 'online' : 'offline');
+    window.addEventListener('online', () => UI.toast('🌐 Koneksi Internet kembali tersambung!'));
+    window.addEventListener('offline', () => UI.setMode('offline'));
+  },
+  async refreshProfileFromDB() {
+    if (!State.user?.userId || !CONFIG.gasUrl) return;
+    const res = await API.call('getProfile', { userId: State.user.userId });
+    if (res.ok && res.user) {
+      State.user = { ...State.user, ...res.user };
+      localStorage.setItem('qp_user', JSON.stringify(State.user));
+      UI.renderProfile();
+    }
+  },
+  async registerNew() {
+    const nickname = document.getElementById('inpRegNick').value.trim();
+    const country = document.getElementById('inpRegCountry').value.trim() || 'Indonesia';
+    const city = document.getElementById('inpRegCity').value.trim() || 'Indonesia';
+    if (nickname.length < 3) return UI.toast('Nickname minimal 3 karakter!');
+    const res = await API.call('register', { nickname, country, city });
+    if (res.ok) {
+      State.user = res.user;
+    } else if (res.offline) {
+      State.user = {
+        userId: 'LOCAL-' + Date.now().toString(36), nickname, gmail: '', lastNickChange: 0,
+        country, city, lat: 0, lng: 0, avatarColor: '#38bdf8',
+        wins: { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 }
+      };
+      UI.toast('Akun lokal dibuat (tautkan URL Apps Script untuk sinkronisasi online).');
+    } else {
+      return UI.toast('⛔ ' + res.error);
+    }
+    localStorage.setItem('qp_user', JSON.stringify(State.user));
+    UI.closeModal('modalRegister'); UI.renderProfile(); SFX.win();
+  },
+  async recoverGmail() {
+    const gmail = document.getElementById('inpLoginGmail').value.trim();
+    const res = await API.call('loginGmail', { gmail });
+    if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal memulihkan akun.'));
+    State.user = res.user;
+    localStorage.setItem('qp_user', JSON.stringify(State.user));
+    UI.closeModal('modalRegister'); UI.renderProfile();
+    UI.toast('✅ Akun berhasil dipulihkan!'); SFX.win();
+  },
+  async doChangeNickname() {
+    const newNickname = document.getElementById('inpChangeNick').value.trim();
+    if (newNickname.length < 3) return UI.toast('Nickname baru minimal 3 karakter.');
+    const diff = Date.now() - (State.user.lastNickChange || 0);
+    if (State.user.lastNickChange && diff < 3 * 24 * 3600 * 1000) {
+      return UI.toast('⏳ Perubahan nickname hanya 1x per 3 hari!');
+    }
+    const res = await API.call('changeNickname', { userId: State.user.userId, newNickname });
+    if (res.ok) State.user = res.user;
+    else if (res.offline) { State.user.nickname = newNickname; State.user.lastNickChange = Date.now(); }
+    else return UI.toast('⛔ ' + res.error);
+    localStorage.setItem('qp_user', JSON.stringify(State.user));
+    UI.renderProfile(); UI.openSettings(); UI.toast('✅ Nickname berhasil diubah!');
+  },
+  async doLinkGmail() {
+    const gmail = document.getElementById('inpLinkGmail').value.trim();
+    if (!gmail.includes('@')) return UI.toast('Masukkan Gmail yang valid!');
+    const res = await API.call('linkGmail', { userId: State.user.userId, gmail });
+    if (res.ok) State.user = res.user;
+    else if (res.offline) State.user.gmail = gmail;
+    else return UI.toast('⛔ ' + res.error);
+    localStorage.setItem('qp_user', JSON.stringify(State.user));
+    UI.openSettings(); UI.toast('✅ Gmail ditautkan! Data akun aman selamanya.');
+  },
+  saveGasUrl() {
+    const u = document.getElementById('inpGasUrl').value.trim();
+    localStorage.setItem('qp_gas_url', u);
+    UI.toast('✅ URL Apps Script disimpan!');
+  },
+  launchOfflineGame(game) {
+    UI.closeModal('modalSetup');
+    const maxPlayers = Number(document.getElementById('setPlayers')?.value || (game === 'dam' ? 2 : 4));
+    const cardCount = Number(document.getElementById('setCardCount')?.value || 10);
+    State.roomCode = null; State.isHost = false; State.seatIndex = 0;
+    document.getElementById('btnRoomShare').style.display = 'none';
+    this.startGame(game, { maxPlayers, cardCount, online: false });
+  },
+  startGame(game, opts = {}) {
+    // Jika berganti game -> sesi baru, Ronde reset ke 1!
+    if (State.activeGame !== game) {
+      State.activeGame = game;
+      State.roundNumber = 1;
+      State.lastWinnerIdx = 0;
+    }
+    this.lastOpts = opts;
+    const names = { dam: 'DAM 5×5', ular: 'ULAR TANGGA 3D', ludo: 'LUDO HEXA', jenderal: 'KARTU JENDERAL' };
+    document.getElementById('arenaTitle').textContent = names[game];
+    document.getElementById('arenaRoundBadge').textContent = `Ronde ${State.roundNumber}`;
+    UI.showScreen('screenGame');
+    if (game === 'dam') DamGame.init(opts);
+    else if (game === 'ular') SnakeGame.init(opts);
+    else if (game === 'ludo') LudoGame.init(opts);
+    else if (game === 'jenderal') JenderalGame.init(opts);
+  },
+  restartCurrentGame() {
+    this.startGame(State.activeGame, this.lastOpts);
+  },
+  exitToLobby() {
+    // Keluar ke lobby = Sesi berakhir! Mulai ulang nanti jadi Permainan Pertama (Ronde 1)
+    State.activeGame = null;
+    State.roundNumber = 1;
+    State.lastWinnerIdx = 0;
+    UI.showScreen('screenLobby');
+    UI.renderProfile();
+  },
+  async declareWinner(game, winnerSeatIdx, msg) {
+    SFX.win();
+    UI.toast(msg);
+    const mySeat = this.lastOpts.online ? State.seatIndex : 0;
+    if (winnerSeatIdx === mySeat && State.user) {
+      State.user.wins = State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 };
+      State.user.wins[game] = (State.user.wins[game] || 0) + 1;
+      State.user.wins.total = (State.user.wins.total || 0) + 1;
+      localStorage.setItem('qp_user', JSON.stringify(State.user));
+      const res = await API.call('recordWin', { userId: State.user.userId, game });
+      if (res.ok && res.user) {
+        State.user = res.user;
+        localStorage.setItem('qp_user', JSON.stringify(State.user));
+      }
+      UI.renderProfile();
+    }
+    State.roundNumber++;
+    setTimeout(() => {
+      if (State.activeGame === game && confirm(`${msg}\n\nLanjut ke Ronde ${State.roundNumber} sekarang?`)) {
+        this.startGame(game, this.lastOpts);
+      }
+    }, 900);
+  },
+  onRoomPlayersUpdated() {
+    if (State.activeGame) this.startGame(State.activeGame, this.lastOpts);
+  },
+  getOnlineSnapshot() {
+    if (State.activeGame === 'dam') return DamGame.snapshot();
+    return null;
+  },
+  handleRemoteAction(p) {
+    if (State.activeGame === 'dam') DamGame.execMove(p);
+    else if (State.activeGame === 'ular') SnakeGame.execRoll(p.tactical);
+    else if (State.activeGame === 'ludo') { if (p.act === 'ROLL') LudoGame.execRoll(); else LudoGame.execMove(p.ti); }
+  },
+  applyOnlineSnapshot(s) {
+    if (!s) return;
+    if (State.activeGame === 'dam') DamGame.applySnapshot(s);
+    else if (State.activeGame === 'ular') SnakeGame.applySnapshot(s);
+    else if (State.activeGame === 'ludo') LudoGame.applySnapshot(s);
+    else if (State.activeGame === 'jenderal') JenderalGame.applySnapshot(s);
+  },
+  resizeActiveCanvas() {
+    if (State.activeGame === 'dam') DamGame.draw();
+    else if (State.activeGame === 'ular') SnakeGame.draw();
+    else if (State.activeGame === 'ludo') LudoGame.draw();
+  }
+};
+
+document.addEventListener('DOMContentLoaded', () => App.init());
+</script>
+</body>
+</html>
