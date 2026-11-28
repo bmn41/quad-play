@@ -921,7 +921,7 @@ const DamGame = {
       <div class="board-stage"><canvas id="damCanvas" class="board3d" width="520" height="520"></canvas></div>
       <div class="side-panel">
         <div class="flex-between"><strong>🔵 Biru: <span id="damCnt1">12</span></strong><strong>🔴 Merah: <span id="damCnt2">12</span></strong></div>
-        <div class="small-muted">Aturan Strategi: <b>Tidak wajib makan</b>. Bidak maju/samping/serong (tidak mundur). Capai base lawan = <b>RAJA 👑</b> bebas meluncur &amp; makan jarak jauh!</div>
+        <div class="small-muted">Aturan Strategi: Bebas tidak makan, tetapi jika ada bidak yang <b>bisa makan lalu tidak dimakan</b>, bidak tersebut langsung <b>tereliminasi 🔥</b>. Bisa makan mundur &amp; berantai. Capai base lawan = <b>RAJA 👑</b>!</div>
         <button id="damStopChainBtn" class="btn3d gold sm" style="display:none" onclick="DamGame.finishChain()">✅ Selesai Giliran</button>
       </div>`;
     const cv = document.getElementById('damCanvas');
@@ -995,14 +995,60 @@ const DamGame = {
       SFX.click(); this.draw();
     }
   },
+  getCapturingPieces(board, side) {
+    const list = [];
+    for (let r = 0; r < 5; r++) {
+      for (let c = 0; c < 5; c++) {
+        if (board[r][c] * side > 0 && this.getMovesFor(board, r, c, true).length > 0) {
+          list.push([r, c]);
+        }
+      }
+    }
+    return list;
+  },
   execMove(m) {
     const p = this.board[m.fr][m.fc];
+    if (!p) return;
+    const side = p > 0 ? 1 : -1;
+    // Cek bidak mana saja yang sedang punya peluang makan sebelum langkah dijalankan
+    const capPieces = !m.cap ? this.getCapturingPieces(this.board, side) : [];
+    const movedPieceBurned = !m.cap && capPieces.some(([br, bc]) => br === m.fr && bc === m.fc);
+
     this.board[m.fr][m.fc] = 0;
     this.board[m.tr][m.tc] = p;
-    if (m.cap) { this.board[m.cap[0]][m.cap[1]] = 0; SFX.capture(); } else SFX.move();
-    if (p === 1 && m.tr === 0) { this.board[m.tr][m.tc] = 2; UI.toast('👑 Bidak Biru naik jadi RAJA!'); }
-    if (p === -1 && m.tr === 4) { this.board[m.tr][m.tc] = -2; UI.toast('👑 Bidak Merah naik jadi RAJA!'); }
+    if (m.cap) {
+      this.board[m.cap[0]][m.cap[1]] = 0;
+      SFX.capture();
+    } else {
+      SFX.move();
+    }
 
+    // Promosi Raja (hanya jika bidak yang digerakkan tidak terkena eliminasi)
+    if (!movedPieceBurned) {
+      if (p === 1 && m.tr === 0) { this.board[m.tr][m.tc] = 2; UI.toast('👑 Bidak Biru naik jadi RAJA!'); }
+      if (p === -1 && m.tr === 4) { this.board[m.tr][m.tc] = -2; UI.toast('👑 Bidak Merah naik jadi RAJA!'); }
+    }
+
+    // Aturan Eliminasi: jika ada peluang makan tapi malah geser biasa / geser bidak lain
+    if (!m.cap && capPieces.length > 0) {
+      let burned = 0;
+      for (const [br, bc] of capPieces) {
+        if (br === m.fr && bc === m.fc) {
+          this.board[m.tr][m.tc] = 0;
+          burned++;
+        } else if (this.board[br][bc] * side > 0) {
+          this.board[br][bc] = 0;
+          burned++;
+        }
+      }
+      if (burned > 0) {
+        SFX.err();
+        const team = side === 1 ? 'Biru' : 'Merah';
+        UI.toast(`🔥 ${burned} bidak ${team} tereliminasi karena tidak memakan bidak lawan!`);
+      }
+    }
+
+    // Cek rantai makan lebih dari 1 bidak (Pemain & AI)
     if (m.cap) {
       const moreCaps = this.getMovesFor(this.board, m.tr, m.tc, true);
       if (moreCaps.length > 0) {
@@ -1043,15 +1089,30 @@ const DamGame = {
     }
     return s;
   },
+  simulateMove(b, m, capPieces) {
+    const nb = b.map(r => r.slice());
+    const p = nb[m.fr][m.fc];
+    nb[m.fr][m.fc] = 0;
+    nb[m.tr][m.tc] = (p === -1 && m.tr === 4) ? -2 : ((p === 1 && m.tr === 0) ? 2 : p);
+    if (m.cap) {
+      nb[m.cap[0]][m.cap[1]] = 0;
+    } else if (capPieces && capPieces.length > 0) {
+      for (const [br, bc] of capPieces) {
+        if (br === m.fr && bc === m.fc) nb[m.tr][m.tc] = 0;
+        else nb[br][bc] = 0;
+      }
+    }
+    return nb;
+  },
   minimax(b, depth, alpha, beta, maxing) {
-    const moves = this.getAllMoves(b, maxing ? -1 : 1);
+    const side = maxing ? -1 : 1;
+    const moves = this.getAllMoves(b, side);
     if (depth === 0 || !moves.length) return this.evalBoard(b);
+    const capPieces = this.getCapturingPieces(b, side);
     if (maxing) {
       let best = -9999;
       for (const m of moves) {
-        const nb = b.map(r => r.slice());
-        const p = nb[m.fr][m.fc]; nb[m.fr][m.fc] = 0; nb[m.tr][m.tc] = (p === -1 && m.tr === 4) ? -2 : p;
-        if (m.cap) nb[m.cap[0]][m.cap[1]] = 0;
+        const nb = this.simulateMove(b, m, capPieces);
         best = Math.max(best, this.minimax(nb, depth - 1, alpha, beta, false));
         alpha = Math.max(alpha, best); if (beta <= alpha) break;
       }
@@ -1059,9 +1120,7 @@ const DamGame = {
     } else {
       let best = 9999;
       for (const m of moves) {
-        const nb = b.map(r => r.slice());
-        const p = nb[m.fr][m.fc]; nb[m.fr][m.fc] = 0; nb[m.tr][m.tc] = (p === 1 && m.tr === 0) ? 2 : p;
-        if (m.cap) nb[m.cap[0]][m.cap[1]] = 0;
+        const nb = this.simulateMove(b, m, capPieces);
         best = Math.min(best, this.minimax(nb, depth - 1, alpha, beta, true));
         beta = Math.min(beta, best); if (beta <= alpha) break;
       }
@@ -1079,16 +1138,16 @@ const DamGame = {
       pick = caps.length ? caps[Math.floor(Math.random() * caps.length)] : moves[Math.floor(Math.random() * moves.length)];
     } else {
       const depth = State.aiLevel === 'extrim' ? 3 : 2;
+      const capPieces = this.getCapturingPieces(this.board, -1);
       let best = -99999;
       for (const m of moves) {
-        const nb = this.board.map(r => r.slice());
-        const p = nb[m.fr][m.fc]; nb[m.fr][m.fc] = 0; nb[m.tr][m.tc] = (p === -1 && m.tr === 4) ? -2 : p;
-        if (m.cap) nb[m.cap[0]][m.cap[1]] = 0;
+        const nb = this.simulateMove(this.board, m, capPieces);
         const sc = this.minimax(nb, depth - 1, -99999, 99999, false) + (m.cap ? 5 : 0);
         if (sc > best) { best = sc; pick = m; }
       }
     }
     this.execMove(pick);
+  },
   },
   checkWin() {
     let c1 = 0, c2 = 0;
