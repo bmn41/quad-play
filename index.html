@@ -170,7 +170,6 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
     </div>
     <div class="top-actions">
       <span id="netStatusPill" class="pill online" onclick="UI.togglePlayMode()">🌐 ONLINE</span>
-      <button class="pill" id="orientBtn" onclick="UI.toggleOrientation()" title="Ubah Portrait / Landscape">📱 Portrait</button>
       <button class="pill" onclick="UI.openLeaderboard()">🏆 Rank</button>
       <button class="pill" onclick="UI.openSettings()">⚙️ Akun</button>
     </div>
@@ -346,10 +345,10 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
     <div id="regBoxGmail" style="display:none">
       <div style="display:flex;gap:6px;margin-bottom:8px">
         <input id="inpLoginGmail" class="inp" style="margin:0" type="email" placeholder="namaanda@gmail.com">
-        <button class="btn3d primary sm" onclick="App.sendOtp('login')">📩 Kirim OTP</button>
+        <button id="btnSendLoginOtp" class="btn3d primary sm" onclick="App.sendOtp('login')">📩 Kirim OTP</button>
       </div>
-      <input id="inpLoginOtp" class="inp" maxlength="6" placeholder="Masukkan 6 digit kode OTP dari Gmail">
-      <button class="btn3d emerald" style="width:100%" onclick="App.recoverGmail()">🔑 Verifikasi &amp; Pulihkan Akun</button>
+      <input id="inpLoginOtp" class="inp" inputmode="numeric" maxlength="10" placeholder="Masukkan 6 digit kode OTP dari Gmail">
+      <button id="btnVerifyLoginOtp" class="btn3d emerald" style="width:100%" onclick="App.recoverGmail()">🔑 Verifikasi &amp; Pulihkan Akun</button>
     </div>
   </div>
 </div>
@@ -366,15 +365,17 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
       <button class="btn3d primary sm" onclick="App.doChangeNickname()">Ubah</button>
     </div>
     <div class="list-row">
-      <div><strong>Tautan Gmail:</strong> <span id="setGmailStatus" style="color:#fbbf24">Belum Ditautkan</span><div class="small-muted">Tautkan Gmail agar data &amp; Rank aman saat uninstall/reinstall.</div></div>
+      <div><strong>Tautan Gmail:</strong> <span id="setGmailStatus" style="color:#fbbf24">Belum Ditautkan</span><div id="setGmailDesc" class="small-muted">Tautkan Gmail agar data &amp; Rank aman saat uninstall/reinstall.</div></div>
     </div>
-    <div style="display:flex;gap:6px;margin-bottom:6px">
-      <input id="inpLinkGmail" class="inp" style="margin:0" type="email" placeholder="emailanda@gmail.com">
-      <button class="btn3d primary sm" onclick="App.sendOtp('link')">📩 Kirim OTP</button>
-    </div>
-    <div style="display:flex;gap:6px;margin-bottom:10px">
-      <input id="inpLinkOtp" class="inp" style="margin:0" maxlength="6" placeholder="Kode OTP 6 digit dari Gmail...">
-      <button class="btn3d emerald sm" onclick="App.doLinkGmail()">✅ Verifikasi</button>
+    <div id="gmailLinkForm">
+      <div style="display:flex;gap:6px;margin-bottom:6px">
+        <input id="inpLinkGmail" class="inp" style="margin:0" type="email" placeholder="emailanda@gmail.com">
+        <button id="btnSendLinkOtp" class="btn3d primary sm" onclick="App.sendOtp('link')">📩 Kirim OTP</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:10px">
+        <input id="inpLinkOtp" class="inp" style="margin:0" inputmode="numeric" maxlength="10" placeholder="Kode OTP 6 digit dari Gmail...">
+        <button id="btnVerifyLinkOtp" class="btn3d emerald sm" onclick="App.doLinkGmail()">✅ Verifikasi</button>
+      </div>
     </div>
     <div class="list-row">
       <div><strong>Lokasi GPS (Radar 2 KM)</strong><div id="setGpsInfo" class="small-muted">Belum aktif</div></div>
@@ -555,22 +556,6 @@ const UI = {
     SFX.click();
   },
   togglePlayMode() { this.setMode(State.mode === 'online' ? 'offline' : 'online'); },
-  async toggleOrientation() {
-    State.orientation = State.orientation === 'portrait' ? 'landscape' : 'portrait';
-    document.body.classList.remove('force-portrait', 'force-landscape');
-    document.body.classList.add('force-' + State.orientation);
-    document.getElementById('orientBtn').textContent = State.orientation === 'portrait' ? '📱 Portrait' : '📺 Landscape';
-    try {
-      if (screen.orientation && screen.orientation.lock) {
-        await screen.orientation.lock(State.orientation);
-      }
-    } catch (_) {}
-    if (window.AppInventor && window.AppInventor.setWebViewString) {
-      window.AppInventor.setWebViewString('ORIENT:' + State.orientation);
-    }
-    setTimeout(() => App.resizeActiveCanvas(), 120);
-    SFX.click();
-  },
   renderProfile() {
     const u = State.user; if (!u) return;
     document.getElementById('lobbyAvatar').textContent = (u.nickname || 'Q')[0].toUpperCase();
@@ -595,7 +580,23 @@ const UI = {
   openSettings() {
     const u = State.user || {};
     document.getElementById('setCurNick').textContent = u.nickname || '-';
-    document.getElementById('setGmailStatus').textContent = u.gmail ? `✅ ${u.gmail}` : '⚠️ Belum Ditautkan';
+    const gmailStatus = document.getElementById('setGmailStatus');
+    const gmailDesc = document.getElementById('setGmailDesc');
+    const gmailForm = document.getElementById('gmailLinkForm');
+    if (u.gmail) {
+      gmailStatus.textContent = `✅ ${u.gmail}`;
+      gmailStatus.style.color = '#34d399';
+      if (gmailDesc) gmailDesc.textContent = '🔒 Gmail sudah terverifikasi & tertaut permanen ke akun ini.';
+      if (gmailForm) gmailForm.style.display = 'none';
+    } else {
+      gmailStatus.textContent = '⚠️ Belum Ditautkan';
+      gmailStatus.style.color = '#fbbf24';
+      if (gmailDesc) gmailDesc.textContent = 'Tautkan Gmail agar data & Rank aman saat uninstall/reinstall.';
+      if (gmailForm) gmailForm.style.display = 'block';
+      const pending = localStorage.getItem('qp_pending_gmail');
+      const inpG = document.getElementById('inpLinkGmail');
+      if (pending && inpG && !inpG.value) inpG.value = pending;
+    }
     const cd = document.getElementById('setNickCooldown');
     const diff = Date.now() - (u.lastNickChange || 0);
     const lim = 3 * 24 * 3600 * 1000;
@@ -2184,24 +2185,45 @@ const App = {
     },
     async sendOtp(purpose) {
       if (!navigator.onLine) return UI.toast('⛔ Wajib terhubung ke internet untuk verifikasi Gmail!');
+      if (purpose === 'link' && State.user?.gmail) return UI.toast('✅ Gmail sudah terverifikasi permanen.');
       if (purpose === 'link' && State.user?.userId?.startsWith('LOCAL-')) await this.syncAllToDB();
-      const gmail = document.getElementById(purpose === 'login' ? 'inpLoginGmail' : 'inpLinkGmail').value.trim().toLowerCase();
-      if (!gmail.endsWith('@gmail.com')) return UI.toast('⛔ Masukkan alamat @gmail.com yang valid!');
+      const inpGmail = document.getElementById(purpose === 'login' ? 'inpLoginGmail' : 'inpLinkGmail');
+      const btn = document.getElementById(purpose === 'login' ? 'btnSendLoginOtp' : 'btnSendLinkOtp');
+      const gmail = (inpGmail?.value || '').trim().toLowerCase();
+      if (!/^[^\s@]+@gmail\.com$/.test(gmail)) return UI.toast('⛔ Masukkan alamat @gmail.com yang valid!');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Mengirim...'; }
       UI.toast('📩 Mengirim kode OTP ke ' + gmail + '...');
-      const res = await API.call('requestGmailOtp', { gmail, purpose, userId: State.user?.userId || '' });
-      if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal mengirim OTP.'));
-      UI.toast('✅ ' + res.message);
+      try {
+        const res = await API.call('requestGmailOtp', { gmail, purpose, userId: State.user?.userId || '' });
+        if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal mengirim OTP.'));
+        if (purpose === 'link') localStorage.setItem('qp_pending_gmail', gmail);
+        UI.toast('✅ ' + (res.message || 'Kode OTP terkirim ke Gmail! Cek Inbox/Spam.'));
+        document.getElementById(purpose === 'login' ? 'inpLoginOtp' : 'inpLinkOtp')?.focus();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '📩 Kirim OTP'; }
+      }
     },
     async recoverGmail() {
-      const gmail = document.getElementById('inpLoginGmail').value.trim().toLowerCase();
-      const code = document.getElementById('inpLoginOtp').value.trim();
-      if (!gmail || code.length !== 6) return UI.toast('⛔ Masukkan Gmail dan 6 digit kode OTP!');
-      const res = await API.call('verifyLoginGmail', { gmail, code });
-      if (!res.ok) return UI.toast('⛔ ' + (res.error || 'OTP salah atau gagal memulihkan akun.'));
-      State.user = res.user;
-      localStorage.setItem('qp_user', JSON.stringify(State.user));
-      UI.closeModal('modalRegister'); UI.renderProfile();
-      UI.toast('✅ Gmail terverifikasi! Seluruh data & Rank berhasil dipulihkan.'); SFX.win();
+      if (!navigator.onLine) return UI.toast('⛔ Wajib terhubung ke internet untuk verifikasi OTP!');
+      const gmail = (document.getElementById('inpLoginGmail')?.value || '').trim().toLowerCase();
+      const code = (document.getElementById('inpLoginOtp')?.value || '').replace(/\D/g, '');
+      if (!/^[^\s@]+@gmail\.com$/.test(gmail) || code.length !== 6) {
+        return UI.toast('⛔ Masukkan Gmail valid dan 6 digit kode OTP!');
+      }
+      const btn = document.getElementById('btnVerifyLoginOtp');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Memverifikasi...'; }
+      UI.toast('⏳ Memverifikasi kode OTP...');
+      try {
+        const res = await API.call('verifyLoginGmail', { gmail, code, otp: code });
+        if (!res.ok) return UI.toast('⛔ ' + (res.error || 'OTP salah atau gagal memulihkan akun.'));
+        State.user = { ...(res.user || {}), gmail: res.user?.gmail || gmail };
+        localStorage.setItem('qp_user', JSON.stringify(State.user));
+        document.getElementById('inpLoginOtp').value = '';
+        UI.closeModal('modalRegister'); UI.renderProfile();
+        UI.toast('✅ Gmail terverifikasi! Seluruh data & Rank berhasil dipulihkan.'); SFX.win();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔑 Verifikasi & Pulihkan Akun'; }
+      }
     },
     async doChangeNickname() {
       const newNickname = document.getElementById('inpChangeNick').value.trim();
@@ -2219,17 +2241,32 @@ const App = {
       UI.renderProfile(); UI.openSettings(); UI.toast('✅ Nickname berhasil diubah!');
     },
     async doLinkGmail() {
-      const gmail = document.getElementById('inpLinkGmail').value.trim().toLowerCase();
-      const code = document.getElementById('inpLinkOtp').value.trim();
-      if (!gmail.endsWith('@gmail.com') || code.length !== 6) {
-        return UI.toast('⛔ Klik Kirim OTP dulu, lalu masukkan 6 digit kode dari Gmail!');
+      if (!navigator.onLine) return UI.toast('⛔ Wajib terhubung ke internet untuk verifikasi OTP!');
+      if (State.user?.gmail) { UI.openSettings(); return; }
+      const inpGmail = document.getElementById('inpLinkGmail');
+      const inpOtp = document.getElementById('inpLinkOtp');
+      const gmail = (inpGmail?.value || localStorage.getItem('qp_pending_gmail') || '').trim().toLowerCase();
+      const code = (inpOtp?.value || '').replace(/\D/g, '');
+      if (!/^[^\s@]+@gmail\.com$/.test(gmail) || code.length !== 6) {
+        return UI.toast('⛔ Klik Kirim OTP dulu, lalu masukkan 6 digit angka OTP dari Gmail!');
       }
-      if (State.user?.userId?.startsWith('LOCAL-')) await this.syncAllToDB();
-      const res = await API.call('verifyLinkGmail', { userId: State.user.userId, gmail, code });
-      if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Verifikasi OTP gagal.'));
-      State.user = res.user;
-      localStorage.setItem('qp_user', JSON.stringify(State.user));
-      UI.openSettings(); UI.toast('🔒 Gmail resmi tertaut! Semua data tersimpan di Database.'); SFX.win();
+      const btn = document.getElementById('btnVerifyLinkOtp');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Cek...'; }
+      UI.toast('⏳ Memverifikasi kode OTP...');
+      try {
+        if (State.user?.userId?.startsWith('LOCAL-')) await this.syncAllToDB();
+        const res = await API.call('verifyLinkGmail', { userId: State.user.userId, gmail, code, otp: code });
+        if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Verifikasi OTP gagal atau kode salah.'));
+        State.user = { ...State.user, ...(res.user || {}), gmail: res.user?.gmail || gmail };
+        localStorage.setItem('qp_user', JSON.stringify(State.user));
+        localStorage.removeItem('qp_pending_gmail');
+        if (inpGmail) inpGmail.value = '';
+        if (inpOtp) inpOtp.value = '';
+        UI.openSettings();
+        UI.toast('🔒 Gmail terverifikasi permanen! Semua data aman di Database.'); SFX.win();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✅ Verifikasi'; }
+      }
     },
   launchOfflineGame(game) {
     UI.closeModal('modalSetup');
