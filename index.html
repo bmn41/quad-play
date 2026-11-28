@@ -344,8 +344,12 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
       <button class="btn3d primary" style="width:100%" onclick="App.registerNew()">✨ Gabung QuadPlay</button>
     </div>
     <div id="regBoxGmail" style="display:none">
-      <input id="inpLoginGmail" class="inp" type="email" placeholder="namaanda@gmail.com">
-      <button class="btn3d emerald" style="width:100%" onclick="App.recoverGmail()">🔑 Pulihkan Data Akun</button>
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <input id="inpLoginGmail" class="inp" style="margin:0" type="email" placeholder="namaanda@gmail.com">
+        <button class="btn3d primary sm" onclick="App.sendOtp('login')">📩 Kirim OTP</button>
+      </div>
+      <input id="inpLoginOtp" class="inp" maxlength="6" placeholder="Masukkan 6 digit kode OTP dari Gmail">
+      <button class="btn3d emerald" style="width:100%" onclick="App.recoverGmail()">🔑 Verifikasi &amp; Pulihkan Akun</button>
     </div>
   </div>
 </div>
@@ -364,20 +368,17 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
     <div class="list-row">
       <div><strong>Tautan Gmail:</strong> <span id="setGmailStatus" style="color:#fbbf24">Belum Ditautkan</span><div class="small-muted">Tautkan Gmail agar data &amp; Rank aman saat uninstall/reinstall.</div></div>
     </div>
-    <div style="display:flex;gap:6px;margin-bottom:10px">
+    <<div style="display:flex;gap:6px;margin-bottom:6px">
       <input id="inpLinkGmail" class="inp" style="margin:0" type="email" placeholder="emailanda@gmail.com">
-      <button class="btn3d emerald sm" onclick="App.doLinkGmail()">Tautkan</button>
+      <button class="btn3d primary sm" onclick="App.sendOtp('link')">📩 Kirim OTP</button>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:10px">
+      <input id="inpLinkOtp" class="inp" style="margin:0" maxlength="6" placeholder="Kode OTP 6 digit dari Gmail...">
+      <button class="btn3d emerald sm" onclick="App.doLinkGmail()">✅ Verifikasi</button>
     </div>
     <div class="list-row">
       <div><strong>Lokasi GPS (Radar 2 KM)</strong><div id="setGpsInfo" class="small-muted">Belum aktif</div></div>
       <button class="btn3d purple sm" onclick="Net.requestGPS()">📍 Aktifkan</button>
-    </div>
-    <div class="list-row">
-      <div><strong>URL Server Apps Script</strong><div class="small-muted">Kosongkan untuk mode lokal, isi URL /exec untuk online DB.</div></div>
-    </div>
-    <div style="display:flex;gap:6px;margin-bottom:10px">
-      <input id="inpGasUrl" class="inp" style="margin:0;font-size:.75rem" placeholder="https://script.google.com/macros/s/AKfycbwewbLGXHaC7dRpDwnCwvr0K2T3PEWakLN_RjyWLCP72Nu_NFhpv8lRAYa6X2ZmJ5Jy1w/exec">
-      <button class="btn3d dark sm" onclick="App.saveGasUrl()">Simpan</button>
     </div>
   </div>
 </div>
@@ -434,16 +435,8 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
 /* =========================================================
    QUADPLAY CORE ENGINE — CONFIG, AUDIO, DB API, RANK, P2P
    ========================================================= */
-// GANTI URL DI BAWAH DENGAN URL WEB APP DEPLOYMENT Code.gs MILIKMU!
-const DEFAULT_GAS_API_URL = "PASTE_URL_WEB_APP_APPS_SCRIPT_DISINI";
-
-const CONFIG = {
-  get gasUrl() {
-    const saved = localStorage.getItem('qp_gas_url');
-    if (saved && saved.startsWith('http')) return saved;
-    return DEFAULT_GAS_API_URL.startsWith('http') ? DEFAULT_GAS_API_URL : '';
-  }
-};
+const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwewbLGXHaC7dRpDwnCwvr0K2T3PEWakLN_RjyWLCP72Nu_NFhpv8lRAYa6X2ZmJ5Jy1w/exec";
+const CONFIG = { gasUrl: GAS_API_URL };
 
 const SFX = (() => {
   let ctx = null;
@@ -502,19 +495,27 @@ const State = {
 
 const API = {
   async call(action, payload = {}) {
-    const url = CONFIG.gasUrl;
-    if (!url || !navigator.onLine) {
-      return { ok: false, offline: true, error: 'Mode Offline / URL Apps Script belum diatur.' };
+    if (!navigator.onLine) {
+      return { ok: false, offline: true, error: 'Sedang offline. Periksa koneksi internetmu.' };
     }
+    const url = CONFIG.gasUrl;
     try {
       const res = await fetch(url, {
         method: 'POST',
+        redirect: 'follow',
+        credentials: 'omit',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({ action, ...payload })
       });
-      return await res.json();
-    } catch (e) {
-      return { ok: false, offline: true, error: 'Gagal terhubung ke server database.' };
+      return JSON.parse(await res.text());
+    } catch (e1) {
+      try {
+        const qs = '?action=' + encodeURIComponent(action) + '&payload=' + encodeURIComponent(JSON.stringify(payload));
+        const res2 = await fetch(url + qs, { method: 'GET', redirect: 'follow', credentials: 'omit' });
+        return JSON.parse(await res2.text());
+      } catch (e2) {
+        return { ok: false, offline: true, error: 'Gagal terhubung ke server QuadPlay.' };
+      }
     }
   }
 };
@@ -595,7 +596,6 @@ const UI = {
     const u = State.user || {};
     document.getElementById('setCurNick').textContent = u.nickname || '-';
     document.getElementById('setGmailStatus').textContent = u.gmail ? `✅ ${u.gmail}` : '⚠️ Belum Ditautkan';
-    document.getElementById('inpGasUrl').value = CONFIG.gasUrl;
     const cd = document.getElementById('setNickCooldown');
     const diff = Date.now() - (u.lastNickChange || 0);
     const lim = 3 * 24 * 3600 * 1000;
@@ -881,7 +881,7 @@ const Net = {
     el.innerHTML = '<p class="small-muted">📡 Memindai radar 2 km...</p>';
     await API.call('heartbeat', { userId: State.user.userId, lat: State.user.lat, lng: State.user.lng });
     const res = await API.call('getNearby', { userId: State.user.userId, lat: State.user.lat, lng: State.user.lng });
-    if (!res.ok) { el.innerHTML = '<p class="small-muted">Hubungkan URL Apps Script di Pengaturan untuk memakai Radar 2 KM online.</p>'; return; }
+    if (!res.ok) { el.innerHTML = '<p class="small-muted">Gagal memuat Radar 2 KM. Pastikan koneksi internet stabil.</p>'; return; }
     let html = '';
     if (res.rooms.length) {
       html += `<div class="small-muted" style="margin-bottom:5px;font-weight:800">🎮 ROOM TERBUKA SEKITARMU:</div>`;
@@ -928,40 +928,39 @@ const DamGame = {
     cv.addEventListener('pointerdown', e => this.onClick(e));
     this.draw(); this.updateHud();
   },
-  execMove(m) {
-    const p = this.board[m.fr][m.fc];
-    this.board[m.fr][m.fc] = 0;
-    this.board[m.tr][m.tc] = p;
-    if (m.cap) { this.board[m.cap[0]][m.cap[1]] = 0; SFX.capture(); } else SFX.move();
-    // Promosi Raja
-    if (p === 1 && m.tr === 0) { this.board[m.tr][m.tc] = 2; UI.toast('👑 Bidak Biru naik jadi RAJA!'); }
-    if (p === -1 && m.tr === 4) { this.board[m.tr][m.tc] = -2; UI.toast('👑 Bidak Merah naik jadi RAJA!'); }
-
-    // Cek rantai makan lebih dari 1 bidak (Pemain & AI)
-    if (m.cap) {
-      const moreCaps = this.getMovesFor(this.board, m.tr, m.tc, true);
-      if (moreCaps.length > 0) {
-        if (!this.online && this.turn === -1) {
-          // AI otomatis melanjutkan makan berantai jika masih ada target
-          this.draw();
-          this.updateHud();
-          setTimeout(() => {
-            if (!this.over) this.execMove(moreCaps[Math.floor(Math.random() * moreCaps.length)]);
-          }, 420);
-          return;
+  getMovesFor(board, r, c, onlyCapture = false) {
+    const p = board[r][c]; if (!p) return [];
+    const owner = p > 0 ? 1 : -1;
+    const isKing = Math.abs(p) === 2;
+    const moves = [];
+    for (const [dr, dc] of this.DIRS) {
+      if (!this.canEdge(r, c, dr, dc)) continue;
+      if (!isKing) {
+        const forward = owner === 1 ? -1 : 1;
+        const nr = r + dr, nc = c + dc;
+        if (!onlyCapture && dr !== -forward && board[nr][nc] === 0) {
+          moves.push({ fr: r, fc: c, tr: nr, tc: nc, cap: null });
         }
-        // Pemain bebas lanjut makan (klik lingkaran merah) atau berhenti (klik Selesai Giliran)
-        this.chainPiece = [m.tr, m.tc];
-        this.selected = [m.tr, m.tc];
-        this.validMoves = moreCaps;
-        document.getElementById('damStopChainBtn').style.display = 'inline-flex';
-        UI.toast('🔥 Bisa makan lagi! Klik lingkaran merah untuk makan berantai.');
-        this.draw();
-        this.syncIfHost();
-        return;
+        if (board[nr][nc] * owner < 0 && this.canEdge(nr, nc, dr, dc)) {
+          const jr = nr + dr, jc = nc + dc;
+          if (board[jr][jc] === 0) moves.push({ fr: r, fc: c, tr: jr, tc: jc, cap: [nr, nc] });
+        }
+      } else {
+        let cr = r, cc = c, enemy = null;
+        while (this.canEdge(cr, cc, dr, dc)) {
+          cr += dr; cc += dc;
+          const v = board[cr][cc];
+          if (v === 0) {
+            if (!enemy && !onlyCapture) moves.push({ fr: r, fc: c, tr: cr, tc: cc, cap: null });
+            else if (enemy) moves.push({ fr: r, fc: c, tr: cr, tc: cc, cap: enemy });
+          } else if (v * owner < 0) {
+            if (enemy) break;
+            enemy = [cr, cc];
+          } else break;
+        }
       }
     }
-    this.finishChain();
+    return moves;
   },
   getAllMoves(board, side) {
     const all = [];
@@ -989,7 +988,7 @@ const DamGame = {
       this.execMove(chosen);
       return;
     }
-    if (this.chainPiece) return; // Sedang rantai makan, klik tujuan atau tombol Selesai
+    if (this.chainPiece) return;
     if (this.board[r][c] * this.turn > 0) {
       this.selected = [r, c];
       this.validMoves = this.getMovesFor(this.board, r, c, false);
@@ -1001,19 +1000,26 @@ const DamGame = {
     this.board[m.fr][m.fc] = 0;
     this.board[m.tr][m.tc] = p;
     if (m.cap) { this.board[m.cap[0]][m.cap[1]] = 0; SFX.capture(); } else SFX.move();
-    // Promosi Raja
     if (p === 1 && m.tr === 0) { this.board[m.tr][m.tc] = 2; UI.toast('👑 Bidak Biru naik jadi RAJA!'); }
     if (p === -1 && m.tr === 4) { this.board[m.tr][m.tc] = -2; UI.toast('👑 Bidak Merah naik jadi RAJA!'); }
 
-    // Cek rantai makan berlanjut (opsional!)
     if (m.cap) {
       const moreCaps = this.getMovesFor(this.board, m.tr, m.tc, true);
-      if (moreCaps.length > 0 && (this.online || this.turn === 1)) {
+      if (moreCaps.length > 0) {
+        if (!this.online && this.turn === -1) {
+          this.draw(); this.updateHud();
+          setTimeout(() => {
+            if (!this.over) this.execMove(moreCaps[Math.floor(Math.random() * moreCaps.length)]);
+          }, 420);
+          return;
+        }
         this.chainPiece = [m.tr, m.tc];
         this.selected = [m.tr, m.tc];
         this.validMoves = moreCaps;
         document.getElementById('damStopChainBtn').style.display = 'inline-flex';
-        this.draw(); this.syncIfHost(); return;
+        UI.toast('🔥 Bisa makan lagi! Klik lingkaran merah untuk makan berantai.');
+        this.draw(); this.syncIfHost();
+        return;
       }
     }
     this.finishChain();
@@ -1697,21 +1703,6 @@ const JenderalGame = {
     this.openingDecided[seat] = true;
     this.checkOpeningDone();
   },
-  humanOpeningAction(dropTris) {
-    const seat = this.mySeat();
-    if (this.openingDecided[seat]) return;
-    if (dropTris) {
-      const me = this.players[seat];
-      const chosen = me.hand.filter(c => this.selectedIds.includes(c.id));
-      const cl = this.classify(chosen);
-      if (!cl || cl.type !== 'TRIS') return UI.toast('Pilih tepat 3 kartu sama (Tris) atau klik tombol Cek Tris!');
-      me.hand = me.hand.filter(c => !this.selectedIds.includes(c.id));
-      this.openingDrops.push({ idx: seat, rank: cl.rank, cards: chosen });
-      this.selectedIds = []; SFX.card();
-    }
-    this.openingDecided[seat] = true;
-    this.checkOpeningDone();
-  },
   checkOpeningDone() {
     if (!this.openingDecided.every(Boolean)) { this.render(); return; }
     this.phase = 'PLAY';
@@ -2072,89 +2063,116 @@ const JenderalGame = {
 const App = {
   lastOpts: {},
   init() {
-    document.body.classList.add('force-portrait');
-    const saved = localStorage.getItem('qp_user');
-    if (saved) {
-      try { State.user = JSON.parse(saved); } catch (_) {}
-    }
-    if (!State.user) {
-      UI.openModal('modalRegister');
-    } else {
-      UI.renderProfile();
-      this.refreshProfileFromDB();
-    }
-    UI.setMode(navigator.onLine ? 'online' : 'offline');
-    window.addEventListener('online', () => UI.toast('🌐 Koneksi Internet kembali tersambung!'));
-    window.addEventListener('offline', () => UI.setMode('offline'));
-  },
-  async refreshProfileFromDB() {
-    if (!State.user?.userId || !CONFIG.gasUrl) return;
-    const res = await API.call('getProfile', { userId: State.user.userId });
-    if (res.ok && res.user) {
-      State.user = { ...State.user, ...res.user };
+      document.body.classList.add('force-portrait');
+      const saved = localStorage.getItem('qp_user');
+      if (saved) {
+        try { State.user = JSON.parse(saved); } catch (_) {}
+      }
+      if (!State.user) {
+        UI.openModal('modalRegister');
+      } else {
+        UI.renderProfile();
+        this.syncAllToDB();
+      }
+      UI.setMode(navigator.onLine ? 'online' : 'offline');
+      window.addEventListener('online', () => {
+        UI.toast('🌐 Koneksi kembali! Menyinkronkan data ke Database...');
+        this.syncAllToDB();
+      });
+      window.addEventListener('offline', () => UI.setMode('offline'));
+    },
+    goLobby() {
+      this.exitToLobby();
+    },
+    async syncAllToDB() {
+      if (!State.user || !navigator.onLine) return;
+      const res = await API.call('syncOfflineData', {
+        userId: State.user.userId,
+        nickname: State.user.nickname,
+        lastNickChange: State.user.lastNickChange || 0,
+        country: State.user.country || 'Indonesia',
+        city: State.user.city || 'Indonesia',
+        lat: State.user.lat || 0,
+        lng: State.user.lng || 0,
+        avatarColor: State.user.avatarColor || '#38bdf8',
+        wins: State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 }
+      });
+      if (res.ok && res.user) {
+        State.user = { ...State.user, ...res.user };
+        localStorage.setItem('qp_user', JSON.stringify(State.user));
+        UI.renderProfile();
+      }
+    },
+    async registerNew() {
+      const nickname = document.getElementById('inpRegNick').value.trim();
+      const country = document.getElementById('inpRegCountry').value.trim() || 'Indonesia';
+      const city = document.getElementById('inpRegCity').value.trim() || 'Indonesia';
+      if (nickname.length < 3) return UI.toast('Nickname minimal 3 karakter!');
+      const res = await API.call('register', { nickname, country, city });
+      if (res.ok) {
+        State.user = res.user;
+      } else if (res.offline) {
+        State.user = {
+          userId: 'LOCAL-' + Date.now().toString(36), nickname, gmail: '', lastNickChange: 0,
+          country, city, lat: 0, lng: 0, avatarColor: '#38bdf8',
+          wins: { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 }
+        };
+        UI.toast('Akun lokal dibuat. Otomatis tersimpan ke Database saat online.');
+      } else {
+        return UI.toast('⛔ ' + res.error);
+      }
       localStorage.setItem('qp_user', JSON.stringify(State.user));
-      UI.renderProfile();
-    }
-  },
-  async registerNew() {
-    const nickname = document.getElementById('inpRegNick').value.trim();
-    const country = document.getElementById('inpRegCountry').value.trim() || 'Indonesia';
-    const city = document.getElementById('inpRegCity').value.trim() || 'Indonesia';
-    if (nickname.length < 3) return UI.toast('Nickname minimal 3 karakter!');
-    const res = await API.call('register', { nickname, country, city });
-    if (res.ok) {
+      UI.closeModal('modalRegister'); UI.renderProfile(); SFX.win();
+    },
+    async sendOtp(purpose) {
+      if (!navigator.onLine) return UI.toast('⛔ Wajib terhubung ke internet untuk verifikasi Gmail!');
+      if (purpose === 'link' && State.user?.userId?.startsWith('LOCAL-')) await this.syncAllToDB();
+      const gmail = document.getElementById(purpose === 'login' ? 'inpLoginGmail' : 'inpLinkGmail').value.trim().toLowerCase();
+      if (!gmail.endsWith('@gmail.com')) return UI.toast('⛔ Masukkan alamat @gmail.com yang valid!');
+      UI.toast('📩 Mengirim kode OTP ke ' + gmail + '...');
+      const res = await API.call('requestGmailOtp', { gmail, purpose, userId: State.user?.userId || '' });
+      if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal mengirim OTP.'));
+      UI.toast('✅ ' + res.message);
+    },
+    async recoverGmail() {
+      const gmail = document.getElementById('inpLoginGmail').value.trim().toLowerCase();
+      const code = document.getElementById('inpLoginOtp').value.trim();
+      if (!gmail || code.length !== 6) return UI.toast('⛔ Masukkan Gmail dan 6 digit kode OTP!');
+      const res = await API.call('verifyLoginGmail', { gmail, code });
+      if (!res.ok) return UI.toast('⛔ ' + (res.error || 'OTP salah atau gagal memulihkan akun.'));
       State.user = res.user;
-    } else if (res.offline) {
-      State.user = {
-        userId: 'LOCAL-' + Date.now().toString(36), nickname, gmail: '', lastNickChange: 0,
-        country, city, lat: 0, lng: 0, avatarColor: '#38bdf8',
-        wins: { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 }
-      };
-      UI.toast('Akun lokal dibuat (tautkan URL Apps Script untuk sinkronisasi online).');
-    } else {
-      return UI.toast('⛔ ' + res.error);
-    }
-    localStorage.setItem('qp_user', JSON.stringify(State.user));
-    UI.closeModal('modalRegister'); UI.renderProfile(); SFX.win();
-  },
-  async recoverGmail() {
-    const gmail = document.getElementById('inpLoginGmail').value.trim();
-    const res = await API.call('loginGmail', { gmail });
-    if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal memulihkan akun.'));
-    State.user = res.user;
-    localStorage.setItem('qp_user', JSON.stringify(State.user));
-    UI.closeModal('modalRegister'); UI.renderProfile();
-    UI.toast('✅ Akun berhasil dipulihkan!'); SFX.win();
-  },
-  async doChangeNickname() {
-    const newNickname = document.getElementById('inpChangeNick').value.trim();
-    if (newNickname.length < 3) return UI.toast('Nickname baru minimal 3 karakter.');
-    const diff = Date.now() - (State.user.lastNickChange || 0);
-    if (State.user.lastNickChange && diff < 3 * 24 * 3600 * 1000) {
-      return UI.toast('⏳ Perubahan nickname hanya 1x per 3 hari!');
-    }
-    const res = await API.call('changeNickname', { userId: State.user.userId, newNickname });
-    if (res.ok) State.user = res.user;
-    else if (res.offline) { State.user.nickname = newNickname; State.user.lastNickChange = Date.now(); }
-    else return UI.toast('⛔ ' + res.error);
-    localStorage.setItem('qp_user', JSON.stringify(State.user));
-    UI.renderProfile(); UI.openSettings(); UI.toast('✅ Nickname berhasil diubah!');
-  },
-  async doLinkGmail() {
-    const gmail = document.getElementById('inpLinkGmail').value.trim();
-    if (!gmail.includes('@')) return UI.toast('Masukkan Gmail yang valid!');
-    const res = await API.call('linkGmail', { userId: State.user.userId, gmail });
-    if (res.ok) State.user = res.user;
-    else if (res.offline) State.user.gmail = gmail;
-    else return UI.toast('⛔ ' + res.error);
-    localStorage.setItem('qp_user', JSON.stringify(State.user));
-    UI.openSettings(); UI.toast('✅ Gmail ditautkan! Data akun aman selamanya.');
-  },
-  saveGasUrl() {
-    const u = document.getElementById('inpGasUrl').value.trim();
-    localStorage.setItem('qp_gas_url', u);
-    UI.toast('✅ URL Apps Script disimpan!');
-  },
+      localStorage.setItem('qp_user', JSON.stringify(State.user));
+      UI.closeModal('modalRegister'); UI.renderProfile();
+      UI.toast('✅ Gmail terverifikasi! Seluruh data & Rank berhasil dipulihkan.'); SFX.win();
+    },
+    async doChangeNickname() {
+      const newNickname = document.getElementById('inpChangeNick').value.trim();
+      if (newNickname.length < 3) return UI.toast('Nickname baru minimal 3 karakter.');
+      const diff = Date.now() - (State.user.lastNickChange || 0);
+      if (State.user.lastNickChange && diff < 3 * 24 * 3600 * 1000) {
+        return UI.toast('⏳ Perubahan nickname hanya 1x per 3 hari!');
+      }
+      if (State.user?.userId?.startsWith('LOCAL-')) await this.syncAllToDB();
+      const res = await API.call('changeNickname', { userId: State.user.userId, newNickname });
+      if (res.ok) State.user = res.user;
+      else if (res.offline) { State.user.nickname = newNickname; State.user.lastNickChange = Date.now(); }
+      else return UI.toast('⛔ ' + res.error);
+      localStorage.setItem('qp_user', JSON.stringify(State.user));
+      UI.renderProfile(); UI.openSettings(); UI.toast('✅ Nickname berhasil diubah!');
+    },
+    async doLinkGmail() {
+      const gmail = document.getElementById('inpLinkGmail').value.trim().toLowerCase();
+      const code = document.getElementById('inpLinkOtp').value.trim();
+      if (!gmail.endsWith('@gmail.com') || code.length !== 6) {
+        return UI.toast('⛔ Klik Kirim OTP dulu, lalu masukkan 6 digit kode dari Gmail!');
+      }
+      if (State.user?.userId?.startsWith('LOCAL-')) await this.syncAllToDB();
+      const res = await API.call('verifyLinkGmail', { userId: State.user.userId, gmail, code });
+      if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Verifikasi OTP gagal.'));
+      State.user = res.user;
+      localStorage.setItem('qp_user', JSON.stringify(State.user));
+      UI.openSettings(); UI.toast('🔒 Gmail resmi tertaut! Semua data tersimpan di Database.'); SFX.win();
+    },
   launchOfflineGame(game) {
     UI.closeModal('modalSetup');
     const maxPlayers = Number(document.getElementById('setPlayers')?.value || (game === 'dam' ? 2 : 4));
