@@ -6,7 +6,7 @@
 <title>QuadPlay — 3D Arena Board &amp; Card</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet">
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" crossorigin="anonymous" defer></script>
 <style>
 :root{
   --bg:#060a18;--bg2:#0e1630;--card:#131d3d;--glass:rgba(20,30,66,.78);
@@ -828,6 +828,362 @@ const Net = {
   pendingJoinTimer: null,
   activeNotif: null,
   handledNotifIds: new Set(),
+  stateVer: 0,
+  lastStateVer: 0,
+  seenActionIds: new Set(),
+  _pollBusy: false,
+
+  initPeer(customId) {
+    return new Promise((resolve) => {
+      if (typeof Peer === 'undefined') { resolve(null); return; }
+      let done = false;
+      const finish = (val) => { if (!done) { done = true; resolve(val); } };
+      // Maksimal tunggu 1.5 detik agar tidak bikin buat/masuk room macet
+      setTimeout(() => finish(null), 1500);
+      try {
+        if (this.peer) { try { this.peer.destroy(); } catch (_) {} }
+        const p = customId ? new Peer(customId) : new Peer();
+        p.on('open', id => { this.peer = p; finish(id); });
+        p.on('error', () => finish(null));
+        p.on('connection', conn => this.bindConn(conn));
+        p.on('call', call => {
+          const ans = stream => {
+            call.answer(stream || undefined);
+            call.on('stream', remote => {
+              const a = document.getElementById('remoteAudio');
+              a.srcObject = remote; a.play().catch(() => {});
+            });
+          };
+          if (this.localStream) ans(this.localStream);
+          else ans(null);
+        });
+      } catch (_) { finish(null); }
+    });
+  },
+  bindConn(conn) {
+    conn.on('open', () => {
+      if (!this.conns.includes(conn)) this.conns.push(conn);
+      if (State.isHost) {
+        conn.send({ type: 'WELCOME', game: State.activeGame, players: State.roomPlayers });
+        if (App.getOnlineSnapshot) {
+          const snap = App.getOnlineSnapshot();
+          if (snap) conn.send({ type: 'STATE', ver: this.stateVer, payload: snap });
+        }
+      }
+    });
+    conn.on('data', msg => {
+      if (!msg || !msg.type) return;
+      if (msg.type === 'CHAT') this.appendChatMsg(msg.senderNick, msg.text, false);
+      else if (msg.type === 'ROOM_CLOSED') {
+        this.onRoomClosedByHost();
+      } else if (msg.type === 'JOIN_INFO' && State.isHost) {
+        if (!State.roomPlayers.find(p => p.id === msg.user.userId)) {
+          State.roomPlayers.push({ id: msg.user.userId, nick: msg.user.nickname });
+          UI.toast(`👋 ${msg.user.nickname} bergabung ke Room!`);
+        }
+        this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
+        App.syncOnlinePlayerNames();
+      } else if (msg.type === 'PLAYERS') {
+        State.roomPlayers = msg.players || [];
+        const myIdx = State.roomPlayers.findIndex(p => p.id === State.user?.userId);
+        if (myIdx >= 0) State.seatIndex = myIdx;
+        App.syncOnlinePlayerNames();
+      } else if (msg.type === 'ACTION' && State.isHost) {
+        this.processIncomingAction(msg.actId, msg.payload);
+      } else if (msg.type === 'STATE' && !State.isHost) {
+        this.processIncomingState(msg.ver, msg.payload);
+      }
+    });
+    conn.on('close', () => { this.conns = this.conns.filter(c => c !== conn); });
+  },
+  processIncomingAction(actId, payload) {
+    if (!payload) return;
+    if (actId) {
+      if (this.seenActionIds.has(actId)) return;
+      this.seenActionIds.add(actId);
+      if (this.seenActionIds.size > 120) this.seenActionIds.clear();
+    }
+    App.handleRemoteAction(payload);
+  },
+  processIncomingState(ver, payload) {
+    if (!payload) return;
+    const v = Number(ver || 0);
+    if (v > 0 && v <= this.lastStateVer) return;
+    if (v > this.lastStateVer) this.lastStateVer = v;
+    App.applyOnlineSnapshot(payload);
+  },
+  broadcast(obj) {
+    if (!obj || !obj.type) return;
+    // 1. Jika Host kirim STATE: beri nomor versi + kirim via PeerJS DAN Cache Server
+    if (obj.type === 'STATE' && State.isHost && State.roomCode) {
+      this.stateVer++;
+      const packet = { type: 'STATE', ver: this.stateVer, payload: obj.payload };
+      this.conns.forEach(c => { try { if (c.open) c.send(packet); } catch (_) {} });
+      API.call('syncRoomState', { roomCode: State.roomCode, state: obj.payload, stateVer: this.stateVer });
+      return;
+    }
+    // 2. Jika Tamu kirim ACTION: beri ID unik + kirim via PeerJS DAN Cache Server
+    if (obj.type === 'ACTION' && !State.isHost && State.roomCode) {
+      const actId = (State.user?.userId || 'G') + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+      const packet = { type: 'ACTION', actId, payload: obj.payload };
+      this.conns.forEach(c => { try { if (c.open) c.send(packet); } catch (_) {} });
+      API.call('pushRoomAction', { roomCode: State.roomCode, actId, action: obj.payload });
+      return;
+    }
+    this.conns.forEach(c => { try { if (c.open) c.send(obj); } catch (_) {} });
+  },
+
+  /* --- POLLING CEPAT SEKUENSIAL (GERAKAN + UNDANGAN + PERSETUJUAN) --- */
+  startNotifPolling() {
+    clearTimeout(this.notifTimer);
+    const tick = async () => {
+      if (State.user && State.mode === 'online' && navigator.onLine && !this._pollBusy) {
+        this._pollBusy = true;
+        try {
+          const res = await API.call('fastPoll', {
+            userId: State.user.userId,
+            roomCode: State.roomCode || '',
+            isHost: State.isHost,
+            lastStateVer: this.lastStateVer
+          });
+          if (res.ok) {
+            if (State.roomCode && !State.isHost && res.roomClosed) {
+              this.onRoomClosedByHost();
+            } else {
+              if (State.roomCode && Array.isArray(res.roomPlayers)) {
+                if (JSON.stringify(State.roomPlayers) !== JSON.stringify(res.roomPlayers)) {
+                  State.roomPlayers = res.roomPlayers;
+                  const myIdx = State.roomPlayers.findIndex(p => p.id === State.user.userId);
+                  if (myIdx >= 0) State.seatIndex = myIdx;
+                  if (State.isHost) this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
+                  App.syncOnlinePlayerNames();
+                }
+              }
+              // Host memproses langkah dari teman yang dikirim lewat server
+              if (State.roomCode && State.isHost && Array.isArray(res.actions) && res.actions.length) {
+                res.actions.forEach(a => this.processIncomingAction(a.actId, a.payload));
+              }
+              // Tamu menerima update papan/kartu terbaru dari Host lewat server
+              if (State.roomCode && !State.isHost && res.state) {
+                this.processIncomingState(res.stateVer, res.state);
+              }
+              // Popup Undangan / Permintaan Masuk
+              if (!this.activeNotif && Array.isArray(res.notifications) && res.notifications.length) {
+                const fresh = res.notifications.find(n => !this.handledNotifIds.has(n.id));
+                if (fresh) {
+                  this.activeNotif = fresh;
+                  UI.showNotifModal(fresh);
+                }
+              }
+            }
+          }
+        } catch (_) {}
+        this._pollBusy = false;
+      }
+      // Di dalam Room cek tiap 1.2 detik (langkah & konfirmasi cepat); di Lobby tiap 2.5 detik
+      const delay = State.roomCode ? 1200 : 2500;
+      this.notifTimer = setTimeout(tick, delay);
+    };
+    tick();
+  },
+
+  async respondNotif(accept) {
+    const n = this.activeNotif;
+    if (!n) { UI.closeModal('modalNotif'); return; }
+    const bA = document.getElementById('btnNotifAccept');
+    const bD = document.getElementById('btnNotifDecline');
+    if (bA) bA.disabled = true;
+    if (bD) bD.disabled = true;
+    try {
+      const res = await API.call('respondNotification', {
+        id: n.id,
+        userId: State.user.userId,
+        nickname: State.user.nickname,
+        accept: !!accept
+      });
+      this.handledNotifIds.add(n.id);
+      this.activeNotif = null;
+      UI.closeModal('modalNotif');
+      if (!res.ok) {
+        UI.toast('⛔ ' + (res.error || 'Gagal memproses notifikasi.'));
+        return;
+      }
+      if (!accept) {
+        UI.toast(n.type === 'INVITE' ? 'Undangan ditolak.' : `Permintaan ${n.fromNick} ditolak.`);
+        return;
+      }
+      if (n.type === 'INVITE') {
+        await this.enterApprovedRoom(res.roomCode, res);
+      } else {
+        State.roomPlayers = res.players || State.roomPlayers;
+        this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
+        App.syncOnlinePlayerNames();
+        UI.toast(`✅ ${n.fromNick} disetujui & masuk ke Room!`);
+      }
+    } finally {
+      if (bA) bA.disabled = false;
+      if (bD) bD.disabled = false;
+    }
+  },
+
+  async inviteUser(toUserId, toNick) {
+    if (!State.roomCode || !State.isHost) {
+      return UI.toast('⚠️ Buat Room game dulu di Lobby agar bisa mengundang teman!');
+    }
+    UI.toast('📩 Mengirim undangan ke ' + (toNick || 'teman') + '...');
+    const res = await API.call('sendInvite', {
+      roomCode: State.roomCode,
+      fromUserId: State.user.userId,
+      fromNick: State.user.nickname,
+      toUserId: toUserId || '',
+      toNickname: toNick || ''
+    });
+    if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal mengirim undangan.'));
+    UI.toast('✅ ' + res.message);
+  },
+
+  async inviteByNick() {
+    const inp = document.getElementById('inpInviteNick');
+    const nick = (inp?.value || '').trim();
+    if (!nick) return UI.toast('Ketik nickname teman yang ingin diundang.');
+    await this.inviteUser('', nick);
+    if (inp) inp.value = '';
+  },
+
+  async hostRoom(game) {
+    UI.closeModal('modalSetup');
+    if (State.roomCode) await this.closeCurrentRoom();
+    const maxP = Number(document.getElementById('setPlayers')?.value || (game === 'dam' ? 2 : 4));
+    const cardCount = Number(document.getElementById('setCardCount')?.value || 10);
+    const code = 'QP' + Math.floor(1000 + Math.random() * 9000);
+    UI.toast('Membuat Room Online ' + code + '...');
+    this.stateVer = 0; this.lastStateVer = 0; this.seenActionIds.clear();
+    State.roomCode = code; State.isHost = true; State.seatIndex = 0;
+    State.activeGame = null; State.roundNumber = 1; State.lastWinnerIdx = 0;
+    State.roomPlayers = [{ id: State.user.userId, nick: State.user.nickname }];
+
+    // PeerJS jalan di background agar tidak menghambat pembuatan Room
+    this.initPeer('quadplay-' + code).catch(() => {});
+
+    await API.call('createRoom', {
+      roomCode: code, hostId: State.user.userId, hostNick: State.user.nickname,
+      gameType: game, maxPlayers: maxP, peerId: 'quadplay-' + code,
+      lat: State.user.lat || 0, lng: State.user.lng || 0
+    });
+    document.getElementById('chatRoomLbl').textContent = code;
+    document.getElementById('btnRoomShare').style.display = 'inline-flex';
+    document.getElementById('btnRoomInvite').style.display = 'inline-flex';
+    App.startGame(game, { maxPlayers: maxP, cardCount, online: true });
+    UI.toast(`✅ Room ${code} aktif! Klik tombol 🤝 Undang untuk mengajak teman.`);
+    this.startChatPolling();
+    this.startNotifPolling();
+  },
+
+  async joinByCode(explicitCode) {
+    const code = (explicitCode || document.getElementById('inpJoinCode')?.value || '').trim().toUpperCase();
+    if (!code) return UI.toast('Masukkan kode Room terlebih dahulu.');
+    if (State.roomCode === code) return UI.toast('Kamu sudah berada di Room ini.');
+    UI.toast('⏳ Mengirim permintaan masuk ke Host Room ' + code + '...');
+    const res = await API.call('requestJoinRoom', {
+      roomCode: code, userId: State.user.userId, nickname: State.user.nickname
+    });
+    if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal meminta masuk Room.'));
+    if (res.approved) {
+      await this.enterApprovedRoom(code, res);
+      return;
+    }
+    UI.toast(`⏳ Menunggu persetujuan Host (${res.hostNick || 'Host'}) untuk masuk Room ${code}...`);
+    this.waitJoinApproval(res.reqId, code);
+  },
+
+  waitJoinApproval(reqId, code) {
+    clearTimeout(this.pendingJoinTimer);
+    let tries = 0;
+    const check = async () => {
+      if (++tries > 40) {
+        UI.toast('⏳ Permintaan masuk Room habis waktu. Coba lagi.');
+        return;
+      }
+      const res = await API.call('checkJoinRequest', { reqId });
+      if (res.ok) {
+        if (res.status === 'APPROVED') { await this.enterApprovedRoom(code, res); return; }
+        if (res.status === 'REJECTED') { UI.toast('⛔ Permintaan masuk Room ' + code + ' ditolak oleh Host.'); return; }
+        if (res.status === 'EXPIRED') { UI.toast('⚠️ Room ' + code + ' sudah ditutup atau kedaluwarsa.'); return; }
+      }
+      this.pendingJoinTimer = setTimeout(check, 1400);
+    };
+    this.pendingJoinTimer = setTimeout(check, 1200);
+  },
+
+  async enterApprovedRoom(code, info) {
+    if (State.roomCode && State.roomCode !== code) await this.closeCurrentRoom();
+    const game = info.gameType || 'dam';
+    const maxP = Number(info.maxPlayers || 2);
+    this.stateVer = 0; this.lastStateVer = 0; this.seenActionIds.clear();
+
+    // Jalankan koneksi PeerJS di background tanpa membuat layar menunggu
+    this.initPeer().then(() => {
+      if (this.peer) {
+        try {
+          const conn = this.peer.connect('quadplay-' + code);
+          this.bindConn(conn);
+          conn.on('open', () => conn.send({ type: 'JOIN_INFO', user: State.user }));
+        } catch (_) {}
+      }
+    }).catch(() => {});
+
+    State.roomCode = code;
+    State.isHost = false;
+    State.activeGame = null; State.roundNumber = 1; State.lastWinnerIdx = 0;
+    State.roomPlayers = info.players || [{ id: 'host', nick: 'Host' }, { id: State.user.userId, nick: State.user.nickname }];
+    const idx = State.roomPlayers.findIndex(p => p.id === State.user.userId);
+    State.seatIndex = idx >= 0 ? idx : Math.max(1, State.roomPlayers.length - 1);
+    UI.closeModal('modalOnlineHub');
+    UI.closeModal('modalSetup');
+    document.getElementById('chatRoomLbl').textContent = code;
+    document.getElementById('btnRoomShare').style.display = 'inline-flex';
+    document.getElementById('btnRoomInvite').style.display = 'none';
+    App.startGame(game, { maxPlayers: maxP, cardCount: 10, online: true });
+    if (info.state) this.processIncomingState(info.stateVer || 1, info.state);
+    UI.toast(`🎉 Berhasil masuk Room ${code}!`);
+    this.startChatPolling();
+    this.startNotifPolling();
+  },
+
+  async closeCurrentRoom() {
+    clearTimeout(this.pendingJoinTimer);
+    if (!State.roomCode) return;
+    const code = State.roomCode;
+    const wasHost = State.isHost;
+    State.roomCode = null;
+    State.isHost = false;
+    State.roomPlayers = [];
+    document.getElementById('chatRoomLbl').textContent = 'GLOBAL';
+    document.getElementById('btnRoomShare').style.display = 'none';
+    document.getElementById('btnRoomInvite').style.display = 'none';
+    if (wasHost) {
+      this.broadcast({ type: 'ROOM_CLOSED' });
+      await API.call('closeRoom', { roomCode: code, hostId: State.user?.userId || '' });
+    } else {
+      await API.call('leaveRoom', { roomCode: code, userId: State.user?.userId || '' });
+    }
+    this.conns.forEach(c => { try { c.close(); } catch (_) {} });
+    this.conns = [];
+  },
+
+  onRoomClosedByHost() {
+    if (!State.roomCode) return;
+    State.roomCode = null;
+    State.isHost = false;
+    State.roomPlayers = [];
+    document.getElementById('chatRoomLbl').textContent = 'GLOBAL';
+    document.getElementById('btnRoomShare').style.display = 'none';
+    document.getElementById('btnRoomInvite').style.display = 'none';
+    this.conns.forEach(c => { try { c.close(); } catch (_) {} });
+    this.conns = [];
+    App.exitToLobby(true);
+    UI.toast('🚪 Host telah keluar. Room otomatis ditutup.');
+  },
 
   initPeer(customId) {
     return new Promise((resolve) => {
@@ -2841,6 +3197,10 @@ const App = {
     else if (game === 'ular') SnakeGame.init(opts);
     else if (game === 'ludo') LudoGame.init(opts);
     else if (game === 'jenderal') JenderalGame.init(opts);
+    if (opts.online && State.isHost) {
+      const snap = this.getOnlineSnapshot();
+      if (snap) Net.broadcast({ type: 'STATE', payload: snap });
+    }
   },
   restartCurrentGame() {
     this.startGame(State.activeGame, this.lastOpts);
@@ -2925,6 +3285,7 @@ const App = {
 };
 
 window.addEventListener('error', (e) => {
+  if (!e || !e.message || e.message === 'Script error.') return;
   try { UI.toast('⚠️ Error: ' + e.message); } catch (_) {}
 });
 document.addEventListener('DOMContentLoaded', () => App.init());
