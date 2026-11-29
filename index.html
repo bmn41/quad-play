@@ -160,6 +160,9 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
 @keyframes fadeIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
 .small-muted{font-size:.75rem;color:var(--muted)}
 .flex-between{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.room-chat-float{position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:65;display:flex;flex-direction:column;align-items:center;gap:5px;width:min(92%,380px);pointer-events:none}
+.rc-bubble{background:rgba(15,23,42,.92);border:1.5px solid rgba(56,189,248,.75);color:#f8fafc;padding:6px 12px;border-radius:999px;font-size:.78rem;font-weight:700;max-width:100%;word-break:break-word;box-shadow:0 8px 20px rgba(0,0,0,.55);animation:fadeIn .18s ease;transition:opacity .25s ease}
+.rc-bubble .rc-nick{color:#fde047;font-weight:800;margin-right:4px}
 </style>
 </head>
 <body>
@@ -312,6 +315,7 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
         <button class="btn3d primary sm" onclick="App.restartCurrentGame()">🔄 Ulang</button>
       </div>
     </div>
+    <div id="roomChatFloat" class="room-chat-float"></div>
     <div id="gameWorkspace" class="game-workspace"></div>
   </section>
 
@@ -624,6 +628,21 @@ const UI = {
     box.appendChild(el);
     setTimeout(() => el.remove(), 3000);
   },
+  showRoomChatBubble(nick, text) {
+    const box = document.getElementById('roomChatFloat');
+    if (!box) return;
+    while (box.children.length >= 2) box.firstElementChild.remove();
+    const el = document.createElement('div');
+    el.className = 'rc-bubble';
+    const safeNick = String(nick || 'Teman').replace(/</g, '&lt;');
+    const safeText = String(text || '').replace(/</g, '&lt;');
+    el.innerHTML = `<span class="rc-nick">💬 ${safeNick}:</span>${safeText}`;
+    box.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 250);
+    }, 4200);
+  },
   openModal(id) {
     const el = document.getElementById(id);
     if (!el) return this.toast('⚠️ Modal ' + id + ' tidak ditemukan!');
@@ -873,6 +892,8 @@ const Net = {
   chatTab: 'global', // 'global' | 'dm' | 'room'
   dmTarget: null,    // { userId, nickname }
   chatUsers: [],
+  seenChatIds: new Set(),
+  _p2pChatStamp: {},
   lastChatTs: 0,
   chatTimer: null,
   notifTimer: null,
@@ -1000,8 +1021,11 @@ const Net = {
     conn.on('data', msg => {
       if (!msg || !msg.type) return;
       if (msg.type === 'CHAT') {
+        this._p2pChatStamp[`${msg.senderNick}|${msg.text}`] = Date.now();
         if (!msg.channel || msg.channel === this.currentChatChannel()) {
           this.appendChatMsg(msg.senderNick, msg.text, false);
+        } else if (State.roomCode && State.activeGame && msg.channel === ('ROOM_' + State.roomCode)) {
+          UI.showRoomChatBubble(msg.senderNick, msg.text);
         }
       }
       else if (msg.type === 'ROOM_CLOSED') this.onRoomClosedByHost();
@@ -1458,6 +1482,7 @@ const Net = {
         : '';
     }
     this.lastChatTs = 0;
+    this.seenChatIds.clear();
     if (tab === 'dm') this.loadChatUsers();
     this.fetchChatNow();
   },
@@ -1506,10 +1531,14 @@ const Net = {
     div.innerHTML = `<div style="font-size:.68rem;opacity:.75;font-weight:800">${nick}</div><div>${String(text).replace(/</g,'&lt;')}</div>`;
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
-    if (!isMe && !document.getElementById('chatDrawer').classList.contains('open')) {
+    const drawerOpen = document.getElementById('chatDrawer').classList.contains('open');
+    if (!isMe && !drawerOpen) {
       State.unreadChat++;
       const badge = document.getElementById('chatUnread');
       badge.textContent = State.unreadChat; badge.style.display = 'inline';
+      if (State.roomCode && State.activeGame && this.chatTab === 'room') {
+        UI.showRoomChatBubble(nick, text);
+      }
     }
   },
   sendChatInput() {
@@ -1518,7 +1547,7 @@ const Net = {
     this.sendChat(inp.value.trim());
     inp.value = '';
   },
-  sendChat(text) {
+  async sendChat(text) {
     const ch = this.currentChatChannel();
     if (!ch) {
       UI.toast('⚠️ Pilih dulu pemain yang ingin kamu chat di tab Privat!');
@@ -1531,12 +1560,13 @@ const Net = {
       this.broadcast({ type: 'CHAT', channel: ch, senderNick: nick, text });
     }
     if (State.mode === 'online') {
-      API.call('sendChat', {
+      const res = await API.call('sendChat', {
         roomCode: ch,
         senderId: State.user?.userId,
         senderNick: nick,
         message: text
       });
+      if (res.ok && res.msgId) this.seenChatIds.add(res.msgId);
     }
   },
   async fetchChatNow() {
@@ -1545,14 +1575,18 @@ const Net = {
     if (!ch) return;
     const res = await API.call('getChat', { roomCode: ch, userId: State.user.userId, since: this.lastChatTs });
     if (res.ok && Array.isArray(res.messages) && res.messages.length) {
-      // Pastikan user belum berpindah tab saat respons tiba
       if (this.currentChatChannel() !== ch) return;
       res.messages.forEach(m => {
         this.lastChatTs = Math.max(this.lastChatTs, m.timestamp);
+        if (m.id && this.seenChatIds.has(m.id)) return;
+        if (m.id) this.seenChatIds.add(m.id);
         const isMe = m.senderId === State.user?.userId;
-        if (!isMe || document.getElementById('chatMsgs').children.length === 0) {
-          this.appendChatMsg(m.senderNick, m.message, isMe);
+        const p2pKey = `${m.senderNick}|${m.message}`;
+        if (!isMe && this._p2pChatStamp[p2pKey] && (Date.now() - this._p2pChatStamp[p2pKey]) < 8000) {
+          delete this._p2pChatStamp[p2pKey];
+          return;
         }
+        this.appendChatMsg(m.senderNick, m.message, isMe);
       });
     }
   },
@@ -3591,7 +3625,7 @@ const App = {
         return UI.toast('⛔ ' + res.error);
       }
       localStorage.setItem('qp_user', JSON.stringify(State.user));
-      UI.closeModal('modalRegister'); UI.renderProfile(); Net.startNotifPolling(); SFX.win();
+      UI.closeModal('modalRegister'); UI.renderProfile(); Net.startNotifPolling(); Net.startChatPolling(); SFX.win();
     },
     async sendOtp(purpose) {
       if (!navigator.onLine) return UI.toast('⛔ Wajib terhubung ke internet untuk verifikasi Gmail!');
@@ -3629,7 +3663,7 @@ const App = {
         State.user = { ...(res.user || {}), gmail: res.user?.gmail || gmail };
         localStorage.setItem('qp_user', JSON.stringify(State.user));
         document.getElementById('inpLoginOtp').value = '';
-        UI.closeModal('modalRegister'); UI.renderProfile(); Net.startNotifPolling();
+        UI.closeModal('modalRegister'); UI.renderProfile(); Net.startNotifPolling(); Net.startChatPolling();
         UI.toast('✅ Gmail terverifikasi! Seluruh data & Rank berhasil dipulihkan.'); SFX.win();
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '🔑 Verifikasi & Pulihkan Akun'; }
@@ -3718,6 +3752,8 @@ const App = {
     State.activeGame = null;
     State.roundNumber = 1;
     State.lastWinnerIdx = 0;
+    const rf = document.getElementById('roomChatFloat');
+    if (rf) rf.innerHTML = '';
     UI.updateCommsVisibility();
     UI.showScreen('screenLobby');
     UI.renderProfile();
