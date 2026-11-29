@@ -299,6 +299,7 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
       </div>
       <div id="arenaTurnInfo" class="pill" style="border-color:#fbbf24;color:#fde047">Giliran...</div>
       <div style="display:flex;gap:6px">
+        <button class="btn3d emerald sm" id="btnRoomInvite" style="display:none" onclick="UI.openOnlineHub()">🤝 Undang</button>
         <button class="btn3d purple sm" id="btnRoomShare" style="display:none" onclick="Net.copyRoomCode()">📋 Kode</button>
         <button class="btn3d primary sm" onclick="App.restartCurrentGame()">🔄 Ulang</button>
       </div>
@@ -398,10 +399,15 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
   </div>
 </div>
 
-<!-- MODAL ONLINE HUB (CODE + RADAR 2KM) -->
+<!-- MODAL ONLINE HUB (CODE + UNDANG NICKNAME + RADAR 2KM) -->
 <div class="modal-bg" id="modalOnlineHub">
   <div class="modal-card">
     <div class="flex-between"><h2>🤝 Undang Teman &amp; Radar 2 KM</h2><button class="btn3d dark sm" onclick="UI.closeModal('modalOnlineHub')">✕</button></div>
+    <div id="hubRoomStatus" class="list-row" style="font-size:.78rem"></div>
+    <div id="hubInviteBox" style="display:none;gap:6px;margin-bottom:10px">
+      <input id="inpInviteNick" class="inp" style="margin:0" maxlength="18" placeholder="Ketik Nickname teman yang ingin diundang...">
+      <button class="btn3d gold sm" onclick="Net.inviteByNick()">📩 Undang</button>
+    </div>
     <div style="display:flex;gap:6px;margin-bottom:12px">
       <input id="inpJoinCode" class="inp" style="margin:0;text-transform:uppercase" placeholder="Masukkan Kode Room (mis: QP4821)">
       <button class="btn3d emerald sm" onclick="Net.joinByCode()">Gabung</button>
@@ -411,6 +417,18 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
       <button class="btn3d primary sm" onclick="Net.scanNearby()">🔄 Pindai</button>
     </div>
     <div id="nearbyList"><p class="small-muted">Klik Pindai untuk melihat pemain &amp; room dalam radius 2 km dari posisimu.</p></div>
+  </div>
+</div>
+
+<!-- MODAL NOTIFIKASI UNDANGAN & PERSETUJUAN MASUK ROOM -->
+<div class="modal-bg" id="modalNotif">
+  <div class="modal-card" style="max-width:390px;text-align:center">
+    <h2 id="notifTitle" style="margin-bottom:8px">📩 Undangan Bermain</h2>
+    <p id="notifBody" style="font-size:.9rem;line-height:1.5;margin:0 0 16px;color:#e2e8f0"></p>
+    <div style="display:flex;gap:10px">
+      <button type="button" id="btnNotifDecline" class="btn3d rose" style="flex:1" onclick="Net.respondNotif(false)">❌ Tolak</button>
+      <button type="button" id="btnNotifAccept" class="btn3d emerald" style="flex:1" onclick="Net.respondNotif(true)">✅ Terima</button>
+    </div>
   </div>
 </div>
 
@@ -668,8 +686,35 @@ const UI = {
   },
   openOnlineHub() {
     if (State.mode !== 'online') { this.toast('Aktifkan mode ONLINE untuk mengundang teman & Radar 2 KM.'); return; }
+    const statusBox = document.getElementById('hubRoomStatus');
+    const invBox = document.getElementById('hubInviteBox');
+    if (State.roomCode && State.isHost) {
+      if (statusBox) statusBox.innerHTML = `<span>🎮 Room Aktif: <strong style="color:#fbbf24">${State.roomCode}</strong> (${(State.activeGame || '').toUpperCase()})</span><span class="small-muted">Host</span>`;
+      if (invBox) invBox.style.display = 'flex';
+    } else if (State.roomCode) {
+      if (statusBox) statusBox.innerHTML = `<span>🎮 Di dalam Room: <strong style="color:#38bdf8">${State.roomCode}</strong></span><span class="small-muted">Tamu</span>`;
+      if (invBox) invBox.style.display = 'none';
+    } else {
+      if (statusBox) statusBox.innerHTML = `<span class="small-muted">💡 Buat Room dari kartu game dulu agar bisa mengundang teman, atau masukkan Kode Room di bawah.</span>`;
+      if (invBox) invBox.style.display = 'none';
+    }
     this.openModal('modalOnlineHub');
     Net.scanNearby();
+  },
+  showNotifModal(n) {
+    const gNames = { dam: 'Dam 5×5', ular: 'Ular Tangga 3D', ludo: 'Ludo Hexa', jenderal: 'Kartu Jenderal' };
+    const gLbl = gNames[n.gameType] || String(n.gameType || '').toUpperCase();
+    const titleEl = document.getElementById('notifTitle');
+    const bodyEl = document.getElementById('notifBody');
+    if (n.type === 'INVITE') {
+      titleEl.textContent = '📩 Undangan Bermain!';
+      bodyEl.innerHTML = `<strong>${n.fromNick}</strong> mengundangmu bermain <strong>${gLbl}</strong> di Room <strong style="color:#fbbf24">${n.roomCode}</strong>.<br>Terima untuk langsung masuk ke Room?`;
+    } else {
+      titleEl.textContent = '🔔 Permintaan Masuk Room';
+      bodyEl.innerHTML = `<strong>${n.fromNick}</strong> ingin bergabung ke Room <strong style="color:#fbbf24">${n.roomCode}</strong> (${gLbl}).<br>Izinkan masuk ke Room?`;
+    }
+    SFX.win();
+    this.openModal('modalNotif');
   },
   openLeaderboard() {
     this.openModal('modalLeaderboard');
@@ -779,6 +824,10 @@ const Net = {
   voiceOn: false,
   lastChatTs: 0,
   chatTimer: null,
+  notifTimer: null,
+  pendingJoinTimer: null,
+  activeNotif: null,
+  handledNotifIds: new Set(),
 
   initPeer(customId) {
     return new Promise((resolve) => {
@@ -814,16 +863,20 @@ const Net = {
     conn.on('data', msg => {
       if (!msg || !msg.type) return;
       if (msg.type === 'CHAT') this.appendChatMsg(msg.senderNick, msg.text, false);
-      else if (msg.type === 'JOIN_INFO' && State.isHost) {
+      else if (msg.type === 'ROOM_CLOSED') {
+        this.onRoomClosedByHost();
+      } else if (msg.type === 'JOIN_INFO' && State.isHost) {
         if (!State.roomPlayers.find(p => p.id === msg.user.userId)) {
           State.roomPlayers.push({ id: msg.user.userId, nick: msg.user.nickname });
           UI.toast(`👋 ${msg.user.nickname} bergabung ke Room!`);
-          this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
-          App.onRoomPlayersUpdated();
         }
+        this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
+        App.syncOnlinePlayerNames();
       } else if (msg.type === 'PLAYERS') {
-        State.roomPlayers = msg.players;
-        App.onRoomPlayersUpdated();
+        State.roomPlayers = msg.players || [];
+        const myIdx = State.roomPlayers.findIndex(p => p.id === State.user?.userId);
+        if (myIdx >= 0) State.seatIndex = myIdx;
+        App.syncOnlinePlayerNames();
       } else if (msg.type === 'ACTION' && State.isHost) {
         App.handleRemoteAction(msg.payload);
       } else if (msg.type === 'STATE' && !State.isHost) {
@@ -835,8 +888,116 @@ const Net = {
   broadcast(obj) {
     this.conns.forEach(c => { try { if (c.open) c.send(obj); } catch (_) {} });
   },
+
+  /* --- POLLING NOTIFIKASI UNDANGAN, PERMINTAAN MASUK & STATUS ROOM --- */
+  startNotifPolling() {
+    clearInterval(this.notifTimer);
+    const poll = async () => {
+      if (!State.user || State.mode !== 'online' || !navigator.onLine) return;
+      const res = await API.call('pollNotifications', {
+        userId: State.user.userId,
+        roomCode: State.roomCode || ''
+      });
+      if (!res.ok) return;
+
+      // 1. Jika sedang di Room dan Host keluar -> Room otomatis ditutup
+      if (State.roomCode && !State.isHost && res.roomClosed) {
+        this.onRoomClosedByHost();
+        return;
+      }
+
+      // 2. Sinkronkan daftar pemain & nickname secara real-time di semua game
+      if (State.roomCode && Array.isArray(res.roomPlayers)) {
+        const prev = JSON.stringify(State.roomPlayers);
+        const next = JSON.stringify(res.roomPlayers);
+        if (prev !== next) {
+          State.roomPlayers = res.roomPlayers;
+          const myIdx = State.roomPlayers.findIndex(p => p.id === State.user.userId);
+          if (myIdx >= 0) State.seatIndex = myIdx;
+          if (State.isHost) this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
+          App.syncOnlinePlayerNames();
+        }
+      }
+
+      // 3. Tampilkan popup Terima / Tolak jika ada Undangan atau Permintaan Masuk baru
+      if (!this.activeNotif && Array.isArray(res.notifications) && res.notifications.length) {
+        const fresh = res.notifications.find(n => !this.handledNotifIds.has(n.id));
+        if (fresh) {
+          this.activeNotif = fresh;
+          UI.showNotifModal(fresh);
+        }
+      }
+    };
+    poll();
+    this.notifTimer = setInterval(poll, 3500);
+  },
+
+  async respondNotif(accept) {
+    const n = this.activeNotif;
+    if (!n) { UI.closeModal('modalNotif'); return; }
+    const bA = document.getElementById('btnNotifAccept');
+    const bD = document.getElementById('btnNotifDecline');
+    if (bA) bA.disabled = true;
+    if (bD) bD.disabled = true;
+    try {
+      const res = await API.call('respondNotification', {
+        id: n.id,
+        userId: State.user.userId,
+        nickname: State.user.nickname,
+        accept: !!accept
+      });
+      this.handledNotifIds.add(n.id);
+      this.activeNotif = null;
+      UI.closeModal('modalNotif');
+      if (!res.ok) {
+        UI.toast('⛔ ' + (res.error || 'Gagal memproses notifikasi.'));
+        return;
+      }
+      if (!accept) {
+        UI.toast(n.type === 'INVITE' ? 'Undangan ditolak.' : `Permintaan ${n.fromNick} ditolak.`);
+        return;
+      }
+      if (n.type === 'INVITE') {
+        await this.enterApprovedRoom(res.roomCode, res);
+      } else {
+        State.roomPlayers = res.players || State.roomPlayers;
+        this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
+        App.syncOnlinePlayerNames();
+        UI.toast(`✅ ${n.fromNick} disetujui & masuk ke Room!`);
+      }
+    } finally {
+      if (bA) bA.disabled = false;
+      if (bD) bD.disabled = false;
+    }
+  },
+
+  async inviteUser(toUserId, toNick) {
+    if (!State.roomCode || !State.isHost) {
+      return UI.toast('⚠️ Buat Room game dulu di Lobby agar bisa mengundang teman!');
+    }
+    UI.toast('📩 Mengirim undangan ke ' + (toNick || 'teman') + '...');
+    const res = await API.call('sendInvite', {
+      roomCode: State.roomCode,
+      fromUserId: State.user.userId,
+      fromNick: State.user.nickname,
+      toUserId: toUserId || '',
+      toNickname: toNick || ''
+    });
+    if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal mengirim undangan.'));
+    UI.toast('✅ ' + res.message);
+  },
+
+  async inviteByNick() {
+    const inp = document.getElementById('inpInviteNick');
+    const nick = (inp?.value || '').trim();
+    if (!nick) return UI.toast('Ketik nickname teman yang ingin diundang.');
+    await this.inviteUser('', nick);
+    if (inp) inp.value = '';
+  },
+
   async hostRoom(game) {
     UI.closeModal('modalSetup');
+    if (State.roomCode) await this.closeCurrentRoom();
     const maxP = Number(document.getElementById('setPlayers')?.value || (game === 'dam' ? 2 : 4));
     const cardCount = Number(document.getElementById('setCardCount')?.value || 10);
     const code = 'QP' + Math.floor(1000 + Math.random() * 9000);
@@ -852,17 +1013,58 @@ const Net = {
     });
     document.getElementById('chatRoomLbl').textContent = code;
     document.getElementById('btnRoomShare').style.display = 'inline-flex';
+    document.getElementById('btnRoomInvite').style.display = 'inline-flex';
     App.startGame(game, { maxPlayers: maxP, cardCount, online: true });
-    UI.toast(`✅ Room ${code} aktif! Bagikan kode atau tunggu pemain sekitar 2 KM.`);
+    UI.toast(`✅ Room ${code} aktif! Klik tombol 🤝 Undang untuk mengajak teman.`);
     this.startChatPolling();
+    this.startNotifPolling();
   },
+
   async joinByCode(explicitCode) {
-    const code = (explicitCode || document.getElementById('inpJoinCode').value || '').trim().toUpperCase();
+    const code = (explicitCode || document.getElementById('inpJoinCode')?.value || '').trim().toUpperCase();
     if (!code) return UI.toast('Masukkan kode Room terlebih dahulu.');
-    UI.toast('Menghubungkan ke Room ' + code + '...');
-    const res = await API.call('joinRoom', { roomCode: code, userId: State.user.userId, nickname: State.user.nickname });
-    const game = res.ok ? res.gameType : 'dam';
-    const maxP = res.ok ? res.maxPlayers : 2;
+    if (State.roomCode === code) return UI.toast('Kamu sudah berada di Room ini.');
+    UI.toast('⏳ Mengirim permintaan masuk ke Host Room ' + code + '...');
+    const res = await API.call('requestJoinRoom', {
+      roomCode: code, userId: State.user.userId, nickname: State.user.nickname
+    });
+    if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal meminta masuk Room.'));
+    if (res.approved) {
+      await this.enterApprovedRoom(code, res);
+      return;
+    }
+    UI.toast(`⏳ Menunggu persetujuan Host (${res.hostNick || 'Host'}) untuk masuk Room ${code}...`);
+    this.waitJoinApproval(res.reqId, code);
+  },
+
+  waitJoinApproval(reqId, code) {
+    clearInterval(this.pendingJoinTimer);
+    let tries = 0;
+    this.pendingJoinTimer = setInterval(async () => {
+      if (++tries > 24) {
+        clearInterval(this.pendingJoinTimer);
+        UI.toast('⏳ Permintaan masuk Room habis waktu. Coba lagi.');
+        return;
+      }
+      const res = await API.call('checkJoinRequest', { reqId });
+      if (!res.ok) return;
+      if (res.status === 'APPROVED') {
+        clearInterval(this.pendingJoinTimer);
+        await this.enterApprovedRoom(code, res);
+      } else if (res.status === 'REJECTED') {
+        clearInterval(this.pendingJoinTimer);
+        UI.toast('⛔ Permintaan masuk Room ' + code + ' ditolak oleh Host.');
+      } else if (res.status === 'EXPIRED') {
+        clearInterval(this.pendingJoinTimer);
+        UI.toast('⚠️ Room ' + code + ' sudah ditutup atau kedaluwarsa.');
+      }
+    }, 2500);
+  },
+
+  async enterApprovedRoom(code, info) {
+    if (State.roomCode && State.roomCode !== code) await this.closeCurrentRoom();
+    const game = info.gameType || 'dam';
+    const maxP = Number(info.maxPlayers || 2);
     await this.initPeer();
     if (this.peer) {
       const conn = this.peer.connect('quadplay-' + code);
@@ -871,17 +1073,58 @@ const Net = {
         conn.send({ type: 'JOIN_INFO', user: State.user });
       });
     }
-    State.roomCode = code; State.isHost = false;
+    State.roomCode = code;
+    State.isHost = false;
     State.activeGame = null; State.roundNumber = 1; State.lastWinnerIdx = 0;
-    State.roomPlayers = res.ok ? res.players : [{ id: 'host', nick: 'Host' }, { id: State.user.userId, nick: State.user.nickname }];
-    State.seatIndex = Math.max(1, State.roomPlayers.findIndex(p => p.id === State.user.userId));
+    State.roomPlayers = info.players || [{ id: 'host', nick: 'Host' }, { id: State.user.userId, nick: State.user.nickname }];
+    const idx = State.roomPlayers.findIndex(p => p.id === State.user.userId);
+    State.seatIndex = idx >= 0 ? idx : Math.max(1, State.roomPlayers.length - 1);
     UI.closeModal('modalOnlineHub');
+    UI.closeModal('modalSetup');
     document.getElementById('chatRoomLbl').textContent = code;
     document.getElementById('btnRoomShare').style.display = 'inline-flex';
+    document.getElementById('btnRoomInvite').style.display = 'none';
     App.startGame(game, { maxPlayers: maxP, cardCount: 10, online: true });
     UI.toast(`🎉 Berhasil masuk Room ${code}!`);
     this.startChatPolling();
+    this.startNotifPolling();
   },
+
+  async closeCurrentRoom() {
+    clearInterval(this.pendingJoinTimer);
+    if (!State.roomCode) return;
+    const code = State.roomCode;
+    const wasHost = State.isHost;
+    State.roomCode = null;
+    State.isHost = false;
+    State.roomPlayers = [];
+    document.getElementById('chatRoomLbl').textContent = 'GLOBAL';
+    document.getElementById('btnRoomShare').style.display = 'none';
+    document.getElementById('btnRoomInvite').style.display = 'none';
+    if (wasHost) {
+      this.broadcast({ type: 'ROOM_CLOSED' });
+      await API.call('closeRoom', { roomCode: code, hostId: State.user?.userId || '' });
+    } else {
+      await API.call('leaveRoom', { roomCode: code, userId: State.user?.userId || '' });
+    }
+    this.conns.forEach(c => { try { c.close(); } catch (_) {} });
+    this.conns = [];
+  },
+
+  onRoomClosedByHost() {
+    if (!State.roomCode) return;
+    State.roomCode = null;
+    State.isHost = false;
+    State.roomPlayers = [];
+    document.getElementById('chatRoomLbl').textContent = 'GLOBAL';
+    document.getElementById('btnRoomShare').style.display = 'none';
+    document.getElementById('btnRoomInvite').style.display = 'none';
+    this.conns.forEach(c => { try { c.close(); } catch (_) {} });
+    this.conns = [];
+    App.exitToLobby(true);
+    UI.toast('🚪 Host telah keluar. Room otomatis ditutup.');
+  },
+
   copyRoomCode() {
     if (!State.roomCode) return;
     navigator.clipboard?.writeText(State.roomCode).catch(() => {});
@@ -979,13 +1222,16 @@ const Net = {
     let html = '';
     if (res.rooms.length) {
       html += `<div class="small-muted" style="margin-bottom:5px;font-weight:800">🎮 ROOM TERBUKA SEKITARMU:</div>`;
-      html += res.rooms.map(r => `<div class="list-row"><div><strong>${r.roomCode}</strong> (${r.gameType.toUpperCase()})<div class="small-muted">Host: ${r.hostNick} • ${r.distanceKm} km</div></div><button class="btn3d emerald sm" onclick="Net.joinByCode('${r.roomCode}')">Gabung</button></div>`).join('');
+      html += res.rooms.map(r => `<div class="list-row"><div><strong>${r.roomCode}</strong> (${r.gameType.toUpperCase()})<div class="small-muted">Host: ${r.hostNick} • ${r.distanceKm} km</div></div><button class="btn3d emerald sm" onclick="Net.joinByCode('${r.roomCode}')">Minta Gabung</button></div>`).join('');
     }
     if (res.users.length) {
       html += `<div class="small-muted" style="margin:8px 0 5px;font-weight:800">👥 PEMAIN ONLINE ≤ 2 KM:</div>`;
-      html += res.users.map(u => `<div class="list-row"><div><strong>${u.nickname}</strong> ${Rank.badgeHtml(u.wins)}<div class="small-muted">📍 ${u.distanceKm} km darimu</div></div><button class="btn3d primary sm" onclick="Net.sendChat('Halo ${u.nickname}, ayo main di Room ${State.roomCode || 'QuadPlay'}!');UI.toast('Undangan dikirim via Chat!')">Undang</button></div>`).join('');
+      html += res.users.map(u => {
+        const safeNick = String(u.nickname || '').replace(/'/g, "\\'");
+        return `<div class="list-row"><div><strong>${u.nickname}</strong> ${Rank.badgeHtml(u.wins)}<div class="small-muted">📍 ${u.distanceKm} km darimu</div></div><button class="btn3d primary sm" onclick="Net.inviteUser('${u.userId}','${safeNick}')">📩 Undang</button></div>`;
+      }).join('');
     }
-    el.innerHTML = html || '<p class="small-muted">Belum ada pemain lain aktif dalam radius 2 km saat ini. Buat Room dan bagikan kodenya!</p>';
+    el.innerHTML = html || '<p class="small-muted">Belum ada pemain lain aktif dalam radius 2 km saat ini. Buat Room dan undang teman lewat Nickname atau Kode!</p>';
   }
 };
   /* =========================================================
@@ -1011,10 +1257,10 @@ const DamGame = {
     }
     this.board[2][2] = 0; // Tengah kosong!
     const ws = document.getElementById('gameWorkspace');
-    ws.innerHTML = `
+   ws.innerHTML = `
       <div class="board-stage"><canvas id="damCanvas" class="board3d" width="520" height="520"></canvas></div>
       <div class="side-panel">
-        <div class="flex-between"><strong>🔵 Biru: <span id="damCnt1">12</span></strong><strong>🔴 Merah: <span id="damCnt2">12</span></strong></div>
+        <div class="flex-between"><strong>🔵 <span id="damP1Lbl">${this.playerName(1)}</span>: <span id="damCnt1">12</span></strong><strong>🔴 <span id="damP2Lbl">${this.playerName(-1)}</span>: <span id="damCnt2">12</span></strong></div>
         <div class="small-muted">Aturan Strategi: Bebas tidak makan, tetapi jika ada bidak yang <b>bisa makan lalu tidak dimakan</b>, bidak tersebut langsung <b>tereliminasi 🔥</b>. Bisa makan mundur &amp; berantai. Capai base lawan = <b>RAJA 👑</b>!</div>
         <button id="damStopChainBtn" class="btn3d gold sm" style="display:none" onclick="DamGame.finishChain()">✅ Selesai Giliran</button>
       </div>`;
@@ -1242,6 +1488,17 @@ const DamGame = {
     }
     this.execMove(pick);
   },
+ playerName(side) {
+    if (this.online) {
+      return side === 1
+        ? (State.roomPlayers[0]?.nick || 'Host (Biru)')
+        : (State.roomPlayers[1]?.nick || 'Menunggu Lawan...');
+    }
+    return side === 1 ? (State.user?.nickname || 'Biru') : 'AI Merah';
+  },
+  syncNames() {
+    this.updateHud();
+  },
   checkWin() {
     let c1 = 0, c2 = 0;
     this.board.forEach(row => row.forEach(v => { if (v > 0) c1++; else if (v < 0) c2++; }));
@@ -1249,13 +1506,18 @@ const DamGame = {
     document.getElementById('damCnt2').textContent = c2;
     const mNext = this.getAllMoves(this.board, this.turn);
     if (c2 === 0 || (this.turn === -1 && !mNext.length)) {
-      this.over = true; App.declareWinner('dam', 0, '🔵 Pemain Biru Menang Dam 5×5!');
+      this.over = true; App.declareWinner('dam', 0, `🔵 ${this.playerName(1)} Menang Dam 5×5!`);
     } else if (c1 === 0 || (this.turn === 1 && !mNext.length)) {
-      this.over = true; App.declareWinner('dam', 1, '🔴 Pemain Merah Menang Dam 5×5!');
+      this.over = true; App.declareWinner('dam', 1, `🔴 ${this.playerName(-1)} Menang Dam 5×5!`);
     }
   },
   updateHud() {
-    document.getElementById('arenaTurnInfo').textContent = this.turn === 1 ? '🔵 Giliran Biru' : '🔴 Giliran Merah';
+    const p1 = document.getElementById('damP1Lbl');
+    const p2 = document.getElementById('damP2Lbl');
+    if (p1) p1.textContent = this.playerName(1);
+    if (p2) p2.textContent = this.playerName(-1);
+    document.getElementById('arenaTurnInfo').textContent = this.turn === 1
+      ? `🔵 Giliran ${this.playerName(1)}` : `🔴 Giliran ${this.playerName(-1)}`;
   },
   draw() {
     const cv = document.getElementById('damCanvas'); if (!cv) return;
@@ -1326,7 +1588,7 @@ const SnakeGame = {
     this.online = !!opts.online;
     const n = opts.maxPlayers || 4;
     this.players = Array.from({ length: n }, (_, i) => ({
-      name: i === 0 ? (State.user?.nickname || 'Kamu') : (this.online ? (State.roomPlayers[i]?.nick || `Pemain ${i+1}`) : `AI ${i}`),
+      name: this.online ? (State.roomPlayers[i]?.nick || (i === 0 ? 'Host' : `Menunggu P${i+1}`)) : (i === 0 ? (State.user?.nickname || 'Kamu') : `AI ${i}`),
       pos: 1, color: this.COLORS[i], isAI: !this.online && i > 0, reroll: 2
     }));
     this.turn = 0; this.dice = 1; this.rolling = false; this.over = false;
@@ -1459,7 +1721,13 @@ const SnakeGame = {
       ctx.lineWidth = 2; ctx.strokeStyle = '#fff'; ctx.stroke();
     });
   },
-  syncIfHost() { if (this.online && State.isHost) Net.broadcast({ type: 'STATE', payload: { players: this.players, turn: this.turn, dice: this.dice, over: this.over } }); },
+  syncNames() {
+    if (!this.online) return;
+    this.players.forEach((p, i) => { p.name = State.roomPlayers[i]?.nick || (i === 0 ? 'Host' : `Menunggu P${i+1}`); });
+    this.updateHud();
+  },
+  snapshot() { return { players: this.players, turn: this.turn, dice: this.dice, over: this.over }; },
+  syncIfHost() { if (this.online && State.isHost) Net.broadcast({ type: 'STATE', payload: this.snapshot() }); },
   applySnapshot(s) { this.players = s.players; this.turn = s.turn; this.dice = s.dice; this.over = s.over; document.getElementById('snakeDiceBox').textContent = '🎲 ' + s.dice; this.draw(); this.updateHud(); }
 };
 
@@ -1477,7 +1745,7 @@ const LudoGame = {
     const seats = this.SEAT_MAP[n];
     this.players = seats.map((sector, i) => ({
       sector, color: this.COLORS[sector],
-      name: i === 0 ? (State.user?.nickname || 'Kamu') : (this.online ? (State.roomPlayers[i]?.nick || `Pemain ${i+1}`) : `AI ${i}`),
+      name: this.online ? (State.roomPlayers[i]?.nick || (i === 0 ? 'Host' : `Menunggu P${i+1}`)) : (i === 0 ? (State.user?.nickname || 'Kamu') : `AI ${i}`),
       isAI: !this.online && i > 0,
       tokens: [-1, -1, -1, -1] // -1: Base, 0..71: Jalur utama relatif, 72..76: Home stretch, 77: FINISH!
     }));
@@ -1666,7 +1934,13 @@ const LudoGame = {
       });
     });
   },
-  syncIfHost() { if (this.online && State.isHost) Net.broadcast({ type: 'STATE', payload: { players: this.players, turn: this.turn, dice: this.dice, awaitingMove: this.awaitingMove, over: this.over } }); },
+  syncNames() {
+    if (!this.online) return;
+    this.players.forEach((p, i) => { p.name = State.roomPlayers[i]?.nick || (i === 0 ? 'Host' : `Menunggu P${i+1}`); });
+    this.updateHud();
+  },
+  snapshot() { return { players: this.players, turn: this.turn, dice: this.dice, awaitingMove: this.awaitingMove, over: this.over }; },
+  syncIfHost() { if (this.online && State.isHost) Net.broadcast({ type: 'STATE', payload: this.snapshot() }); },
   applySnapshot(s) { this.players = s.players; this.turn = s.turn; this.dice = s.dice; this.awaitingMove = s.awaitingMove; this.over = s.over; document.getElementById('ludoDiceBox').textContent = '🎲 ' + (s.dice || '-'); this.draw(); this.updateHud(); }
 };
   /* =========================================================
@@ -1716,7 +1990,7 @@ const JenderalGame = {
     this.cardCount = n < 4 ? (opts.cardCount || 10) : 13;
     const deck = this.buildDeck();
     this.players = Array.from({ length: n }, (_, i) => ({
-      name: i === 0 ? (State.user?.nickname || 'Kamu') : (this.online ? (State.roomPlayers[i]?.nick || `Pemain ${i+1}`) : `AI ${i}`),
+      name: this.online ? (State.roomPlayers[i]?.nick || (i === 0 ? 'Host' : `Menunggu P${i+1}`)) : (i === 0 ? (State.user?.nickname || 'Kamu') : `AI ${i}`),
       isAI: !this.online && i > 0,
       hand: [],
       ownsJoker: false
@@ -2372,6 +2646,11 @@ const JenderalGame = {
       Net.broadcast({ type: 'STATE', payload: this.snapshot() });
     }
   },
+  syncNames() {
+    if (!this.online) return;
+    this.players.forEach((p, i) => { p.name = State.roomPlayers[i]?.nick || (i === 0 ? 'Host' : `Menunggu P${i+1}`); });
+    this.render();
+  },
   applySnapshot(s) { Object.assign(this, s); this.render(); }
 };
 
@@ -2391,8 +2670,15 @@ const App = {
       } else {
         UI.renderProfile();
         this.syncAllToDB();
+        Net.startNotifPolling();
       }
       UI.setMode(navigator.onLine ? 'online' : 'offline');
+      window.addEventListener('pagehide', () => {
+        if (State.isHost && State.roomCode && navigator.onLine) {
+          const qs = '?action=closeRoom&payload=' + encodeURIComponent(JSON.stringify({ roomCode: State.roomCode, hostId: State.user?.userId || '' }));
+          fetch(CONFIG.gasUrl + qs, { method: 'GET', keepalive: true, credentials: 'omit' }).catch(() => {});
+        }
+      });
       window.addEventListener('online', () => {
         UI.toast('🌐 Koneksi kembali! Menyinkronkan data ke Database...');
         this.syncAllToDB();
@@ -2443,7 +2729,7 @@ const App = {
         return UI.toast('⛔ ' + res.error);
       }
       localStorage.setItem('qp_user', JSON.stringify(State.user));
-      UI.closeModal('modalRegister'); UI.renderProfile(); SFX.win();
+      UI.closeModal('modalRegister'); UI.renderProfile(); Net.startNotifPolling(); SFX.win();
     },
     async sendOtp(purpose) {
       if (!navigator.onLine) return UI.toast('⛔ Wajib terhubung ke internet untuk verifikasi Gmail!');
@@ -2481,7 +2767,7 @@ const App = {
         State.user = { ...(res.user || {}), gmail: res.user?.gmail || gmail };
         localStorage.setItem('qp_user', JSON.stringify(State.user));
         document.getElementById('inpLoginOtp').value = '';
-        UI.closeModal('modalRegister'); UI.renderProfile();
+        UI.closeModal('modalRegister'); UI.renderProfile(); Net.startNotifPolling();
         UI.toast('✅ Gmail terverifikasi! Seluruh data & Rank berhasil dipulihkan.'); SFX.win();
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '🔑 Verifikasi & Pulihkan Akun'; }
@@ -2559,8 +2845,8 @@ const App = {
   restartCurrentGame() {
     this.startGame(State.activeGame, this.lastOpts);
   },
-  exitToLobby() {
-    // Keluar ke lobby = sesi selesai; masuk lagi nanti mulai dari Game Pertama (Ronde 1)
+  exitToLobby(skipClose = false) {
+    if (!skipClose && State.roomCode) Net.closeCurrentRoom();
     State.activeGame = null;
     State.roundNumber = 1;
     State.lastWinnerIdx = 0;
@@ -2597,11 +2883,24 @@ const App = {
       }
     }, 900);
   },
+  syncOnlinePlayerNames() {
+    if (!State.activeGame) return;
+    if (State.activeGame === 'dam') DamGame.syncNames();
+    else if (State.activeGame === 'ular') SnakeGame.syncNames();
+    else if (State.activeGame === 'ludo') LudoGame.syncNames();
+    else if (State.activeGame === 'jenderal') JenderalGame.syncNames();
+    if (State.isHost) {
+      const snap = this.getOnlineSnapshot();
+      if (snap) Net.broadcast({ type: 'STATE', payload: snap });
+    }
+  },
   onRoomPlayersUpdated() {
-    if (State.activeGame) this.startGame(State.activeGame, this.lastOpts);
+    this.syncOnlinePlayerNames();
   },
   getOnlineSnapshot() {
     if (State.activeGame === 'dam') return DamGame.snapshot();
+    if (State.activeGame === 'ular') return SnakeGame.snapshot();
+    if (State.activeGame === 'ludo') return LudoGame.snapshot();
     if (State.activeGame === 'jenderal') return JenderalGame.snapshot();
     return null;
   },
