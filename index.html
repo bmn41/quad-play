@@ -15,6 +15,7 @@
   --font-logo:'Orbitron',system-ui,sans-serif;--font-ui:'Plus Jakarta Sans',system-ui,sans-serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+input,textarea,select{user-select:text;-webkit-user-select:text}
 html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:radial-gradient(circle at 20% 0%,#172554 0%,#060a18 65%);color:var(--text);font-family:var(--font-ui)}
 body.force-landscape #appShell{display:flex;flex-direction:column}
 body.force-landscape .game-workspace{flex-direction:row!important;align-items:stretch!important}
@@ -1716,6 +1717,12 @@ const DamGame = {
     }
   },
   updateHud() {
+    let c1 = 0, c2 = 0;
+    this.board.forEach(row => row.forEach(v => { if (v > 0) c1++; else if (v < 0) c2++; }));
+    const e1 = document.getElementById('damCnt1');
+    const e2 = document.getElementById('damCnt2');
+    if (e1) e1.textContent = c1;
+    if (e2) e2.textContent = c2;
     const p1 = document.getElementById('damP1Lbl');
     const p2 = document.getElementById('damP2Lbl');
     if (p1) p1.textContent = this.playerName(1);
@@ -2299,8 +2306,11 @@ const JenderalGame = {
     if (table.type === 'SINGLE' && table.cards[0].val === 2) {
       return combo.type === 'JOKER' && combo.color === table.color;
     }
-    // Melawan Kartu Tunggal 3..A: WAJIB SAMA LAMBANG dan nilainya lebih tinggi (termasuk 2 lambang sama)
+    // Melawan Kartu Tunggal 3..A:
+    // - Kartu tunggal biasa wajib SAMA LAMBANG & lebih tinggi (termasuk 2 lambang sama)
+    // - Joker sesuai warna (Hitam untuk ♠/♣, Merah untuk ♥/♦) bisa membunuh 3..As..2
     if (table.type === 'SINGLE') {
+      if (combo.type === 'JOKER') return combo.color === table.color;
       return combo.type === 'SINGLE' && combo.suit === table.suit && combo.rank > table.rank;
     }
     // Melawan Tris: bebas lambang, angka lebih tinggi (2..A)
@@ -2499,7 +2509,8 @@ const JenderalGame = {
         return UI.toast(`⛔ Kartu 2 hanya bisa dikalahkan ${colName}!`);
       }
       if (this.tableCombo?.type === 'SINGLE') {
-        return UI.toast(`⛔ Kartu tunggal wajib SAMA LAMBANG (${this.tableCombo.suit}) dan lebih tinggi!`);
+        const jkName = this.tableCombo.color === 'red' ? 'Joker Merah (♥♦)' : 'Joker Hitam (♠♣)';
+        return UI.toast(`⛔ Lawan kartu tunggal wajib sama lambang (${this.tableCombo.suit}) lebih tinggi, atau ${jkName}!`);
       }
       if (this.tableCombo?.type === 'TANGGA') {
         return UI.toast(`⛔ Harus Tangga ${this.tableCombo.len} kartu (lambang bebas) yang lebih tinggi!`);
@@ -2799,7 +2810,8 @@ const JenderalGame = {
       if (this.tableCombo.type === 'SINGLE' && this.tableCombo.cards[0].val === 2) {
         tableStatus = `🔥 Truf 2${this.tableCombo.suit} (${owner}) → Lawan: Joker ${this.tableCombo.color === 'red' ? 'Merah' : 'Hitam'}`;
       } else if (this.tableCombo.type === 'SINGLE') {
-        tableStatus = `🔥 Tunggal ${this.tableCombo.suit} (${owner}) → Wajib sama lambang ${this.tableCombo.suit}`;
+        const jkName = this.tableCombo.color === 'red' ? 'Joker Merah' : 'Joker Hitam';
+        tableStatus = `🔥 Tunggal ${this.tableCombo.suit} (${owner}) → Lawan ${this.tableCombo.suit} lebih tinggi / ${jkName}`;
       } else if (this.tableCombo.type === 'TANGGA') {
         tableStatus = `🔥 Tangga ${this.tableCombo.len} Kartu (${owner}) → Lawan ${this.tableCombo.len} kartu lebih tinggi`;
       } else if (this.tableCombo.type === 'JOKER') {
@@ -3109,10 +3121,19 @@ const App = {
     UI.showScreen('screenLobby');
     UI.renderProfile();
   },
-  async declareWinner(game, winnerSeatIdx, msg) {
+  async declareWinner(game, winnerSeatIdx, msg, fromRemote = false) {
     SFX.win();
     UI.toast(msg);
     const mySeat = this.lastOpts.online ? State.seatIndex : 0;
+    const finishedRound = State.roundNumber;
+    if (this.lastOpts.online && State.isHost && !fromRemote) {
+      const snap = this.getOnlineSnapshot();
+      if (snap) {
+        snap._win = { game, winnerSeatIdx, msg, round: finishedRound };
+        snap._round = finishedRound;
+        Net.broadcast({ type: 'STATE', payload: snap });
+      }
+    }
     if (State.user) {
       State.user.wins = State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 };
       State.user.losses = State.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 };
@@ -3132,12 +3153,14 @@ const App = {
       }
       UI.renderProfile();
     }
-    State.roundNumber++;
-    setTimeout(() => {
-      if (State.activeGame === game && confirm(`${msg}\n\nLanjut ke Ronde ${State.roundNumber} sekarang?`)) {
-        this.startGame(game, this.lastOpts);
-      }
-    }, 900);
+    if (!fromRemote) {
+      State.roundNumber++;
+      setTimeout(() => {
+        if (State.activeGame === game && confirm(`${msg}\n\nLanjut ke Ronde ${State.roundNumber} sekarang?`)) {
+          this.startGame(game, this.lastOpts);
+        }
+      }, 900);
+    }
   },
   syncOnlinePlayerNames() {
     if (!State.activeGame) return;
@@ -3153,12 +3176,15 @@ const App = {
   onRoomPlayersUpdated() {
     this.syncOnlinePlayerNames();
   },
+  _lastRemoteWinKey: '',
   getOnlineSnapshot() {
-    if (State.activeGame === 'dam') return DamGame.snapshot();
-    if (State.activeGame === 'ular') return SnakeGame.snapshot();
-    if (State.activeGame === 'ludo') return LudoGame.snapshot();
-    if (State.activeGame === 'jenderal') return JenderalGame.snapshot();
-    return null;
+    let snap = null;
+    if (State.activeGame === 'dam') snap = DamGame.snapshot();
+    else if (State.activeGame === 'ular') snap = SnakeGame.snapshot();
+    else if (State.activeGame === 'ludo') snap = LudoGame.snapshot();
+    else if (State.activeGame === 'jenderal') snap = JenderalGame.snapshot();
+    if (snap) snap._round = State.roundNumber;
+    return snap;
   },
   handleRemoteAction(p) {
     if (State.activeGame === 'dam') DamGame.execMove(p);
@@ -3168,10 +3194,22 @@ const App = {
   },
   applyOnlineSnapshot(s) {
     if (!s) return;
+    if (s._round && s._round !== State.roundNumber) {
+      State.roundNumber = s._round;
+      const rb = document.getElementById('arenaRoundBadge');
+      if (rb) rb.textContent = `Ronde ${State.roundNumber}`;
+    }
     if (State.activeGame === 'dam') DamGame.applySnapshot(s);
     else if (State.activeGame === 'ular') SnakeGame.applySnapshot(s);
     else if (State.activeGame === 'ludo') LudoGame.applySnapshot(s);
     else if (State.activeGame === 'jenderal') JenderalGame.applySnapshot(s);
+    if (s._win && !State.isHost) {
+      const k = `${State.roomCode}-${s._win.game}-${s._win.round}`;
+      if (this._lastRemoteWinKey !== k) {
+        this._lastRemoteWinKey = k;
+        this.declareWinner(s._win.game, s._win.winnerSeatIdx, s._win.msg, true);
+      }
+    }
   },
   resizeActiveCanvas() {
     if (State.activeGame === 'dam') DamGame.draw();
