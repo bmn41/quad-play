@@ -444,6 +444,18 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
   </div>
 </div>
 
+<!-- MODAL PILIH GANDENG (KARTU JENDERAL RONDE 2+) -->
+<div class="modal-bg" id="modalPickGandeng">
+  <div class="modal-card" style="max-width:390px">
+    <div class="flex-between">
+      <h2 style="margin:0;font-size:1.05rem">🃏 Pilih Gandeng</h2>
+      <button type="button" class="btn3d dark sm" onclick="UI.closeModal('modalPickGandeng')">✕</button>
+    </div>
+    <p class="small-muted" style="margin:6px 0 10px">Pilih pasangan kartu (gandeng) untuk Tris kamu:</p>
+    <div id="gandengPickerBody" style="display:flex;flex-direction:column;gap:8px"></div>
+  </div>
+</div>
+
 <!-- MODAL LEADERBOARD -->
 <div class="modal-bg" id="modalLeaderboard">
   <div class="modal-card">
@@ -2311,7 +2323,7 @@ const JenderalGame = {
   tableCombo: null, tableHistory: [], lastPlayIdx: -1, passedCount: 0,
   jenderalWinPending: false, // true di Ronde 2+ saat Jenderal dijatuhkan melawan Joker
   selectedIds: [], hintIds: [], mustPlayCardId: null,
-  _activeRecType: '', _cycleMap: {},
+  _activeRecType: '', _cycleMap: {}, _gandengOptions: [],
   _handScrollLeft: 0, _lastHistoryLen: 0,
   over: false, online: false, cardCount: 15,
 
@@ -2558,23 +2570,78 @@ const JenderalGame = {
     }
     const wantLen = (type === 'TANGGA' && this.tableCombo?.type === 'TANGGA') ? this.tableCombo.len : 0;
     let found = this.findCombos(me.hand, type, wantLen);
-    if (this.tableCombo && this.phase === 'PLAY') {
+
+    // Khusus Tris Gandeng: hanya tampilkan yang Tris-nya lebih tinggi jika meja sedang Tris Gandeng
+    if (type === 'TRIS_GANDENG' && this.phase === 'PLAY' && this.tableCombo?.type === 'TRIS_GANDENG') {
+      found = found.filter(g => this.canBeat(this.classify(g), this.tableCombo, me));
+      if (!found.length) {
+        SFX.err();
+        return UI.toast(`⛔ Tidak ada Tris Gandeng yang lebih tinggi dari Tris ${this.lbl(this.tableCombo.trisVal)}.`);
+      }
+    } else if (this.tableCombo && this.phase === 'PLAY') {
       const beatable = found.filter(g => this.canBeat(this.classify(g), this.tableCombo, me));
       if (beatable.length) found = beatable;
     }
+
     if (!found.length) {
       SFX.err();
       const nm = type === 'TRIS_GANDENG' ? 'Tris Gandeng' : type;
       return UI.toast(wantLen ? `Tidak ada Tangga ${wantLen} kartu di tanganmu.` : `Tidak ada ${nm} di tanganmu.`);
     }
+
+    // Jika Tris Gandeng memiliki lebih dari 1 pilihan gandeng -> munculkan popup Pilih Gandeng
+    if (type === 'TRIS_GANDENG' && found.length > 1) {
+      this.openGandengPicker(found);
+      return;
+    }
+
     const idx = (this._cycleMap[type] || 0) % found.length;
     const pick = found[idx];
     this.selectedIds = pick.map(c => c.id);
     this.hintIds = this.selectedIds.slice();
     this._activeRecType = type;
     SFX.card();
-    const nm = type === 'TRIS_GANDENG' ? 'Tris Gandeng' : type;
-    UI.toast(`🔍 ${nm} (${idx + 1}/${found.length}) dipilih — klik tombol lagi untuk batal pilih.`);
+    const nm = type === 'TRIS_GANDENG'
+      ? `Tris ${this.lbl(pick[0].val)} Gandeng ${this.lbl(pick[3].val)}`
+      : `${type} (${idx + 1}/${found.length})`;
+    UI.toast(`🔍 ${nm} dipilih — klik tombol lagi untuk batal pilih.`);
+    this.render();
+  },
+  openGandengPicker(combos) {
+    this._gandengOptions = combos;
+    const byTris = {};
+    combos.forEach((cards, idx) => {
+      const tv = cards[0].val;
+      if (!byTris[tv]) byTris[tv] = { tv, trisCards: cards.slice(0, 3), items: [] };
+      byTris[tv].items.push({ idx, pv: cards[3].val, pairCards: cards.slice(3, 5) });
+    });
+    const body = document.getElementById('gandengPickerBody');
+    if (!body) return;
+    body.innerHTML = Object.values(byTris).map(grp => `
+      <div style="background:rgba(15,23,42,.8);border:1px solid var(--border);border-radius:12px;padding:10px">
+        <div style="font-size:.82rem;font-weight:800;color:#fde047;margin-bottom:8px">
+          Tris ${this.lbl(grp.tv)} (${grp.trisCards.map(c => this.lbl(c.val) + c.suit).join(' ')})
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          ${grp.items.map(it => `
+            <button type="button" class="btn3d primary sm" onclick="JenderalGame.pickGandengCombo(${it.idx})">
+              Gandeng ${this.lbl(it.pv)} (${it.pairCards.map(c => this.lbl(c.val) + c.suit).join(' ')})
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `).join('');
+    UI.openModal('modalPickGandeng');
+  },
+  pickGandengCombo(idx) {
+    const pick = this._gandengOptions?.[idx];
+    UI.closeModal('modalPickGandeng');
+    if (!pick) return;
+    this.selectedIds = pick.map(c => c.id);
+    this.hintIds = this.selectedIds.slice();
+    this._activeRecType = 'TRIS_GANDENG';
+    SFX.card();
+    UI.toast(`🔍 Tris ${this.lbl(pick[0].val)} Gandeng ${this.lbl(pick[3].val)} dipilih — klik tombol lagi untuk batal pilih.`);
     this.render();
   },
   mySeat() { return this.online ? State.seatIndex : 0; },
@@ -2712,6 +2779,9 @@ const JenderalGame = {
       if (this.tableCombo?.type === 'SINGLE') {
         const jkName = this.tableCombo.color === 'red' ? 'Joker Merah (♥♦)' : 'Joker Hitam (♠♣)';
         return UI.toast(`⛔ Lawan kartu tunggal wajib sama lambang (${this.tableCombo.suit}) lebih tinggi, atau ${jkName}!`);
+      }
+      if (this.tableCombo?.type === 'TRIS_GANDENG') {
+        return UI.toast(`⛔ Harus Tris Gandeng dengan nilai Tris lebih tinggi dari ${this.lbl(this.tableCombo.trisVal)} (gandeng bebas)!`);
       }
       if (this.tableCombo?.type === 'TANGGA') {
         return UI.toast(`⛔ Harus Tangga ${this.tableCombo.len} kartu (lambang bebas) yang lebih tinggi!`);
@@ -3027,7 +3097,7 @@ this.findCombos(p.hand, 'TRIS').forEach(g => {
         const jkName = this.tableCombo.color === 'red' ? 'Joker Merah' : 'Joker Hitam';
         tableStatus = `🔥 Tunggal ${this.tableCombo.suit} (${owner}) → Lawan ${this.tableCombo.suit} lebih tinggi / ${jkName}`;
       } else if (this.tableCombo.type === 'TRIS_GANDENG') {
-        tableStatus = `🔥 Tris Gandeng ${this.lbl(this.tableCombo.trisVal)} (${owner}) → Lawan Tris Gandeng lebih tinggi`;
+        tableStatus = `🔥 Tris ${this.lbl(this.tableCombo.trisVal)} Gandeng ${this.lbl(this.tableCombo.pairVal)} (${owner}) → Lawan Tris lebih tinggi (gandeng bebas)`;
       } else if (this.tableCombo.type === 'TANGGA') {
         tableStatus = `🔥 Tangga ${this.tableCombo.len} Kartu (${owner}) → Lawan ${this.tableCombo.len} kartu lebih tinggi`;
       } else if (this.tableCombo.type === 'JOKER') {
@@ -3047,10 +3117,14 @@ this.findCombos(p.hand, 'TRIS').forEach(g => {
          <button class="btn3d rose sm" onclick="JenderalGame.humanPass()" ${waitingGuest||this.turn!==meIdx||!this.tableCombo?'disabled':''}>⏭️ Lewat</button>`;
 
     const recMark = t => this._activeRecType === t ? '✓ ' : '🔍 ';
+    const allTg = State.roundNumber >= 2 ? this.findCombos(me.hand, 'TRIS_GANDENG') : [];
+    const usableTg = (this.phase === 'PLAY' && this.tableCombo?.type === 'TRIS_GANDENG')
+      ? allTg.filter(g => this.canBeat(this.classify(g), this.tableCombo, me))
+      : allTg;
+    const tgDisabled = usableTg.length === 0;
     const tgBtn = State.roundNumber >= 2
-      ? `<button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS_GANDENG')">${recMark('TRIS_GANDENG')}Tris Gandeng</button>`
+      ? `<button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS_GANDENG')" ${tgDisabled?'disabled':''}>${recMark('TRIS_GANDENG')}Tris Gandeng</button>`
       : '';
-
     const jokerWarn = me.ownsJoker ? ' • 🃏 Pemilik Joker (Jenderal Hangus)' : '';
     document.getElementById('gameWorkspace').innerHTML = `
       <div class="jend-arena">
