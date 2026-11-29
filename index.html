@@ -570,7 +570,7 @@ const API = {
         redirect: 'follow',
         credentials: 'omit',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, ...payload })
+        body: JSON.stringify({ ...payload, action })
       });
       return JSON.parse(await res.text());
     } catch (e1) {
@@ -1057,7 +1057,7 @@ const Net = {
       const actId = (State.user?.userId || 'G') + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
       const packet = { type: 'ACTION', actId, payload: obj.payload };
       this.conns.forEach(c => { try { if (c.open) c.send(packet); } catch (_) {} });
-      API.call('pushRoomAction', { roomCode: State.roomCode, actId, action: obj.payload });
+      API.call('pushRoomAction', { roomCode: State.roomCode, actId, move: obj.payload });
       return;
     }
     this.conns.forEach(c => { try { if (c.open) c.send(obj); } catch (_) {} });
@@ -2264,8 +2264,8 @@ const JenderalGame = {
     if (cards.length === 4 && noJoker && cards.every(c => c.val === cards[0].val)) {
       return { type: 'JENDERAL', cards, rank: this.TRIS_RANK[cards[0].val] };
     }
-    // TANGGA: 2 sampai 13 kartu lambang SAMA, berurutan 2,3,4...10,J,Q,K,A (2 terkecil!)
-    if (cards.length >= 2 && cards.length <= 13 && noJoker && cards.every(c => c.suit === cards[0].suit)) {
+    // TANGGA: minimal 3 sampai 13 kartu lambang SAMA, berurutan 2,3,4...10,J,Q,K,A (2 terkecil!)
+    if (cards.length >= 3 && cards.length <= 13 && noJoker && cards.every(c => c.suit === cards[0].suit)) {
       const sorted = cards.slice().sort((a, b) => a.val - b.val);
       let ok = true;
       for (let i = 1; i < sorted.length; i++) {
@@ -2330,11 +2330,11 @@ const JenderalGame = {
         let run = [];
         for (const c of sc) {
           if (!run.length || c.val === run[run.length - 1].val + 1) run.push(c);
-          else { if (run.length >= 2) runs.push(run); run = [c]; }
+          else { if (run.length >= 3) runs.push(run); run = [c]; }
         }
-        if (run.length >= 2) runs.push(run);
+        if (run.length >= 3) runs.push(run);
         for (const r of runs) {
-          if (exactLen >= 2) {
+          if (exactLen >= 3) {
             if (r.length >= exactLen) {
               for (let i = 0; i <= r.length - exactLen; i++) res.push(r.slice(i, i + exactLen));
             }
@@ -2484,7 +2484,7 @@ const JenderalGame = {
       return UI.toast(`⛔ Tidak ada Tris: wajib menjatuhkan kartu tunggal ${this.fmtId(this.mustPlayCardId)}!`);
     }
     const combo = this.classify(chosen);
-    if (!combo) return UI.toast('Kombinasi tidak sah! Gunakan Tunggal, Tris (3 sama), Tangga (2–13 urut 1 lambang), atau Jenderal (4 sama).');
+    if (!combo) return UI.toast('Kombinasi tidak sah! Gunakan Tunggal, Tris (3 sama), Tangga (min. 3 kartu urut 1 lambang), atau Jenderal (4 sama).');
     if (combo.type === 'JENDERAL' && p.ownsJoker) {
       SFX.err();
       return UI.toast('⛔ Pemilik kartu Joker tidak boleh menjatuhkan Kartu Jenderal (hangus! Bongkar jadi Tris/Tangga/Tunggal).');
@@ -2855,11 +2855,15 @@ const JenderalGame = {
   },
   handleRemoteAction(p) {
     if (!p) return;
-    if (p.act === 'OPEN_TRIS') this.execOpeningAction(p.seat, p.dropTris, p.cardIds || []);
-    else if (p.act === 'PASS') this.execPass(p.seat);
-    else if (p.act === 'PLAY') {
+    if (p.act === 'OPEN_TRIS') {
+      if (this.phase === 'OPENING_TRIS') this.execOpeningAction(p.seat, p.dropTris, p.cardIds || []);
+    } else if (p.act === 'PASS') {
+      if (this.phase === 'PLAY' && this.turn === p.seat) this.execPass(p.seat);
+    } else if (p.act === 'PLAY') {
+      if (this.phase !== 'PLAY' || this.turn !== p.seat) return;
       const pl = this.players[p.seat]; if (!pl) return;
       const chosen = pl.hand.filter(c => (p.cardIds || []).includes(c.id));
+      if (!chosen.length) return;
       if (this.mustPlayCardId && (chosen.length !== 1 || chosen[0].id !== this.mustPlayCardId)) return;
       const combo = this.classify(chosen);
       if (combo && this.canBeat(combo, this.tableCombo, pl)) this.execPlay(p.seat, chosen, combo);
@@ -2894,7 +2898,10 @@ const JenderalGame = {
   },
   applySnapshot(s) {
     Object.assign(this, s);
-    if (this.turn !== this.mySeat()) { this.selectedIds = []; this.hintIds = []; }
+    if (this.phase === 'PLAY' && this.turn !== this.mySeat()) {
+      this.selectedIds = [];
+      this.hintIds = [];
+    }
     this.render();
   }
 };
