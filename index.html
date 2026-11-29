@@ -820,11 +820,15 @@ const UI = {
 const Net = {
   peer: null,
   conns: [],
+  mediaCalls: {},
+  remoteAudios: {},
   localStream: null,
+  silentStream: null,
   voiceOn: false,
   lastChatTs: 0,
   chatTimer: null,
   notifTimer: null,
+  p2pTimer: null,
   pendingJoinTimer: null,
   activeNotif: null,
   handledNotifIds: new Set(),
@@ -833,49 +837,124 @@ const Net = {
   seenActionIds: new Set(),
   _pollBusy: false,
 
+  PEER_OPT: {
+    debug: 0,
+    config: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun2.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' }
+      ]
+    }
+  },
+
+  peerIdFor(code, userId) {
+    const c = String(code || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const u = String(userId || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return `qp-${c}-${u}`;
+  },
+
+  getSilentStream() {
+    if (this.silentStream) return this.silentStream;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = new AC();
+      const dst = ctx.createMediaStreamDestination();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      osc.connect(gain);
+      gain.connect(dst);
+      osc.start();
+      this.silentStream = dst.stream;
+      return this.silentStream;
+    } catch (_) { return null; }
+  },
+
+  attachRemoteAudio(peerId, stream) {
+    if (!stream) return;
+    let el = this.remoteAudios[peerId];
+    if (!el) {
+      el = document.createElement('audio');
+      el.autoplay = true;
+      el.playsInline = true;
+      el.setAttribute('playsinline', '');
+      el.style.display = 'none';
+      document.body.appendChild(el);
+      this.remoteAudios[peerId] = el;
+    }
+    el.muted = false;
+    el.volume = 1.0;
+    el.srcObject = stream;
+    const playNow = () => { el.play().catch(() => {}); };
+    playNow();
+    // Buka blokir autoplay Android/Chrome saat pengguna menyentuh layar
+    window.addEventListener('pointerdown', playNow, { once: true });
+  },
+
+  unlockAllAudios() {
+    Object.values(this.remoteAudios).forEach(el => {
+      try { el.muted = false; el.volume = 1.0; el.play().catch(() => {}); } catch (_) {}
+    });
+  },
+
   initPeer(customId) {
     return new Promise((resolve) => {
       if (typeof Peer === 'undefined') { resolve(null); return; }
       let done = false;
       const finish = (val) => { if (!done) { done = true; resolve(val); } };
-      // Maksimal tunggu 1.5 detik agar tidak bikin buat/masuk room macet
-      setTimeout(() => finish(null), 1500);
+      setTimeout(() => finish(null), 2500);
       try {
+        if (this.peer && !this.peer.destroyed && (!customId || this.peer.id === customId)) {
+          if (this.peer.open) { finish(this.peer.id); return; }
+        }
         if (this.peer) { try { this.peer.destroy(); } catch (_) {} }
-        const p = customId ? new Peer(customId) : new Peer();
+        const p = customId ? new Peer(customId, this.PEER_OPT) : new Peer(this.PEER_OPT);
         p.on('open', id => { this.peer = p; finish(id); });
         p.on('error', () => finish(null));
         p.on('connection', conn => this.bindConn(conn));
         p.on('call', call => {
-          const ans = stream => {
-            call.answer(stream || undefined);
-            call.on('stream', remote => {
-              const a = document.getElementById('remoteAudio');
-              a.srcObject = remote; a.play().catch(() => {});
-            });
-          };
-          if (this.localStream) ans(this.localStream);
-          else ans(null);
+          const replyStream = this.localStream || this.getSilentStream();
+          try {
+            call.answer(replyStream || undefined);
+          } catch (_) {
+            try { call.answer(); } catch (__) {}
+          }
+          this.mediaCalls[call.peer] = call;
+          call.on('stream', remote => {
+            this.attachRemoteAudio(call.peer, remote);
+            UI.toast('🔊 Suara teman terhubung!');
+          });
+          call.on('close', () => { delete this.mediaCalls[call.peer]; });
         });
       } catch (_) { finish(null); }
     });
   },
+
   bindConn(conn) {
+    if (!conn) return;
     conn.on('open', () => {
-      if (!this.conns.includes(conn)) this.conns.push(conn);
+      this.conns = this.conns.filter(c => c.peer !== conn.peer && c.open);
+      this.conns.push(conn);
       if (State.isHost) {
         conn.send({ type: 'WELCOME', game: State.activeGame, players: State.roomPlayers });
         if (App.getOnlineSnapshot) {
           const snap = App.getOnlineSnapshot();
           if (snap) conn.send({ type: 'STATE', ver: this.stateVer, payload: snap });
         }
+      } else if (State.user) {
+        conn.send({ type: 'JOIN_INFO', user: State.user });
       }
+      // Jika Voice sedang ON, langsung hubungi teman yang baru terkoneksi
+      if (this.voiceOn && this.localStream) this.callPeerVoice(conn.peer);
     });
     conn.on('data', msg => {
       if (!msg || !msg.type) return;
       if (msg.type === 'CHAT') this.appendChatMsg(msg.senderNick, msg.text, false);
-      else if (msg.type === 'ROOM_CLOSED') {
-        this.onRoomClosedByHost();
+      else if (msg.type === 'ROOM_CLOSED') this.onRoomClosedByHost();
+      else if (msg.type === 'VOICE_PING' && this.voiceOn && this.localStream && msg.peerId) {
+        this.callPeerVoice(msg.peerId);
       } else if (msg.type === 'JOIN_INFO' && State.isHost) {
         if (!State.roomPlayers.find(p => p.id === msg.user.userId)) {
           State.roomPlayers.push({ id: msg.user.userId, nick: msg.user.nickname });
@@ -895,16 +974,67 @@ const Net = {
       }
     });
     conn.on('close', () => { this.conns = this.conns.filter(c => c !== conn); });
+    conn.on('error', () => { this.conns = this.conns.filter(c => c !== conn); });
   },
+
+  callPeerVoice(targetPeerId) {
+    if (!this.peer || !this.peer.open || !this.localStream || !targetPeerId || targetPeerId === this.peer.id) return;
+    try {
+      if (this.mediaCalls[targetPeerId]) {
+        try { this.mediaCalls[targetPeerId].close(); } catch (_) {}
+      }
+      const call = this.peer.call(targetPeerId, this.localStream);
+      if (!call) return;
+      this.mediaCalls[targetPeerId] = call;
+      call.on('stream', remote => this.attachRemoteAudio(targetPeerId, remote));
+      call.on('close', () => { delete this.mediaCalls[targetPeerId]; });
+    } catch (_) {}
+  },
+
+  startP2PWatchdog() {
+    clearInterval(this.p2pTimer);
+    const ensure = async () => {
+      if (!State.roomCode || !State.user || State.mode !== 'online' || !navigator.onLine) return;
+      const myPeerId = this.peerIdFor(State.roomCode, State.user.userId);
+      if (!this.peer || this.peer.destroyed || !this.peer.open) {
+        await this.initPeer(myPeerId);
+      }
+      if (!this.peer || !this.peer.open) return;
+      // Sambungkan ke semua pemain lain di Room yang belum terhubung DataChannel-nya
+      const targets = (State.roomPlayers || [])
+        .filter(p => p.id && p.id !== State.user.userId)
+        .map(p => this.peerIdFor(State.roomCode, p.id));
+      for (const tid of targets) {
+        const already = this.conns.some(c => c.peer === tid && c.open);
+        if (!already && (!State.isHost || tid > myPeerId)) {
+          try {
+            const conn = this.peer.connect(tid, { reliable: true });
+            this.bindConn(conn);
+          } catch (_) {}
+        }
+        if (this.voiceOn && this.localStream && !this.mediaCalls[tid]) {
+          this.callPeerVoice(tid);
+        }
+      }
+    };
+    ensure();
+    this.p2pTimer = setInterval(ensure, 4000);
+  },
+
+  hasOpenP2P() {
+    return this.conns.some(c => c && c.open);
+  },
+
   processIncomingAction(actId, payload) {
     if (!payload) return;
     if (actId) {
       if (this.seenActionIds.has(actId)) return;
       this.seenActionIds.add(actId);
-      if (this.seenActionIds.size > 120) this.seenActionIds.clear();
+      if (this.seenActionIds.size > 150) this.seenActionIds.clear();
     }
     App.handleRemoteAction(payload);
   },
+
   processIncomingState(ver, payload) {
     if (!payload) return;
     const v = Number(ver || 0);
@@ -912,9 +1042,10 @@ const Net = {
     if (v > this.lastStateVer) this.lastStateVer = v;
     App.applyOnlineSnapshot(payload);
   },
+
   broadcast(obj) {
     if (!obj || !obj.type) return;
-    // 1. Jika Host kirim STATE: beri nomor versi + kirim via PeerJS DAN Cache Server
+    // 1. Host kirim STATE: instan via PeerJS DataChannel (<80ms) + backup RAM Server
     if (obj.type === 'STATE' && State.isHost && State.roomCode) {
       this.stateVer++;
       const packet = { type: 'STATE', ver: this.stateVer, payload: obj.payload };
@@ -922,7 +1053,7 @@ const Net = {
       API.call('syncRoomState', { roomCode: State.roomCode, state: obj.payload, stateVer: this.stateVer });
       return;
     }
-    // 2. Jika Tamu kirim ACTION: beri ID unik + kirim via PeerJS DAN Cache Server
+    // 2. Tamu kirim ACTION: instan via PeerJS DataChannel (<80ms) + backup RAM Server
     if (obj.type === 'ACTION' && !State.isHost && State.roomCode) {
       const actId = (State.user?.userId || 'G') + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
       const packet = { type: 'ACTION', actId, payload: obj.payload };
@@ -959,15 +1090,12 @@ const Net = {
                   App.syncOnlinePlayerNames();
                 }
               }
-              // Host memproses langkah dari teman yang dikirim lewat server
               if (State.roomCode && State.isHost && Array.isArray(res.actions) && res.actions.length) {
                 res.actions.forEach(a => this.processIncomingAction(a.actId, a.payload));
               }
-              // Tamu menerima update papan/kartu terbaru dari Host lewat server
               if (State.roomCode && !State.isHost && res.state) {
                 this.processIncomingState(res.stateVer, res.state);
               }
-              // Popup Undangan / Permintaan Masuk
               if (!this.activeNotif && Array.isArray(res.notifications) && res.notifications.length) {
                 const fresh = res.notifications.find(n => !this.handledNotifIds.has(n.id));
                 if (fresh) {
@@ -980,8 +1108,8 @@ const Net = {
         } catch (_) {}
         this._pollBusy = false;
       }
-      // Di dalam Room cek tiap 1.2 detik (langkah & konfirmasi cepat); di Lobby tiap 2.5 detik
-      const delay = State.roomCode ? 1200 : 2500;
+      // Di dalam Room: 700ms jika lewat server (super responsif), 2000ms jika P2P sudah tersambung langsung
+      const delay = State.roomCode ? (this.hasOpenP2P() ? 2000 : 700) : 2200;
       this.notifTimer = setTimeout(tick, delay);
     };
     tick();
@@ -1062,12 +1190,12 @@ const Net = {
     State.activeGame = null; State.roundNumber = 1; State.lastWinnerIdx = 0;
     State.roomPlayers = [{ id: State.user.userId, nick: State.user.nickname }];
 
-    // PeerJS jalan di background agar tidak menghambat pembuatan Room
-    this.initPeer('quadplay-' + code).catch(() => {});
+    const myPeerId = this.peerIdFor(code, State.user.userId);
+    this.initPeer(myPeerId).catch(() => {});
 
     await API.call('createRoom', {
       roomCode: code, hostId: State.user.userId, hostNick: State.user.nickname,
-      gameType: game, maxPlayers: maxP, peerId: 'quadplay-' + code,
+      gameType: game, maxPlayers: maxP, peerId: myPeerId,
       lat: State.user.lat || 0, lng: State.user.lng || 0
     });
     document.getElementById('chatRoomLbl').textContent = code;
@@ -1077,6 +1205,7 @@ const Net = {
     UI.toast(`✅ Room ${code} aktif! Klik tombol 🤝 Undang untuk mengajak teman.`);
     this.startChatPolling();
     this.startNotifPolling();
+    this.startP2PWatchdog();
   },
 
   async joinByCode(explicitCode) {
@@ -1100,7 +1229,7 @@ const Net = {
     clearTimeout(this.pendingJoinTimer);
     let tries = 0;
     const check = async () => {
-      if (++tries > 40) {
+      if (++tries > 45) {
         UI.toast('⏳ Permintaan masuk Room habis waktu. Coba lagi.');
         return;
       }
@@ -1110,9 +1239,9 @@ const Net = {
         if (res.status === 'REJECTED') { UI.toast('⛔ Permintaan masuk Room ' + code + ' ditolak oleh Host.'); return; }
         if (res.status === 'EXPIRED') { UI.toast('⚠️ Room ' + code + ' sudah ditutup atau kedaluwarsa.'); return; }
       }
-      this.pendingJoinTimer = setTimeout(check, 1400);
+      this.pendingJoinTimer = setTimeout(check, 1100);
     };
-    this.pendingJoinTimer = setTimeout(check, 1200);
+    this.pendingJoinTimer = setTimeout(check, 900);
   },
 
   async enterApprovedRoom(code, info) {
@@ -1121,23 +1250,13 @@ const Net = {
     const maxP = Number(info.maxPlayers || 2);
     this.stateVer = 0; this.lastStateVer = 0; this.seenActionIds.clear();
 
-    // Jalankan koneksi PeerJS di background tanpa membuat layar menunggu
-    this.initPeer().then(() => {
-      if (this.peer) {
-        try {
-          const conn = this.peer.connect('quadplay-' + code);
-          this.bindConn(conn);
-          conn.on('open', () => conn.send({ type: 'JOIN_INFO', user: State.user }));
-        } catch (_) {}
-      }
-    }).catch(() => {});
-
     State.roomCode = code;
     State.isHost = false;
     State.activeGame = null; State.roundNumber = 1; State.lastWinnerIdx = 0;
     State.roomPlayers = info.players || [{ id: 'host', nick: 'Host' }, { id: State.user.userId, nick: State.user.nickname }];
     const idx = State.roomPlayers.findIndex(p => p.id === State.user.userId);
     State.seatIndex = idx >= 0 ? idx : Math.max(1, State.roomPlayers.length - 1);
+
     UI.closeModal('modalOnlineHub');
     UI.closeModal('modalSetup');
     document.getElementById('chatRoomLbl').textContent = code;
@@ -1148,6 +1267,17 @@ const Net = {
     UI.toast(`🎉 Berhasil masuk Room ${code}!`);
     this.startChatPolling();
     this.startNotifPolling();
+    this.startP2PWatchdog();
+  },
+
+  cleanupMedia() {
+    clearInterval(this.p2pTimer);
+    Object.values(this.mediaCalls).forEach(c => { try { c.close(); } catch (_) {} });
+    this.mediaCalls = {};
+    Object.values(this.remoteAudios).forEach(el => { try { el.srcObject = null; el.remove(); } catch (_) {} });
+    this.remoteAudios = {};
+    this.conns.forEach(c => { try { c.close(); } catch (_) {} });
+    this.conns = [];
   },
 
   async closeCurrentRoom() {
@@ -1167,8 +1297,7 @@ const Net = {
     } else {
       await API.call('leaveRoom', { roomCode: code, userId: State.user?.userId || '' });
     }
-    this.conns.forEach(c => { try { c.close(); } catch (_) {} });
-    this.conns = [];
+    this.cleanupMedia();
   },
 
   onRoomClosedByHost() {
@@ -1179,304 +1308,7 @@ const Net = {
     document.getElementById('chatRoomLbl').textContent = 'GLOBAL';
     document.getElementById('btnRoomShare').style.display = 'none';
     document.getElementById('btnRoomInvite').style.display = 'none';
-    this.conns.forEach(c => { try { c.close(); } catch (_) {} });
-    this.conns = [];
-    App.exitToLobby(true);
-    UI.toast('🚪 Host telah keluar. Room otomatis ditutup.');
-  },
-
-  initPeer(customId) {
-    return new Promise((resolve) => {
-      if (typeof Peer === 'undefined') { resolve(null); return; }
-      try {
-        if (this.peer) { try { this.peer.destroy(); } catch (_) {} }
-        const p = customId ? new Peer(customId) : new Peer();
-        p.on('open', id => { this.peer = p; resolve(id); });
-        p.on('error', () => resolve(null));
-        p.on('connection', conn => this.bindConn(conn));
-        p.on('call', call => {
-          const ans = stream => {
-            call.answer(stream || undefined);
-            call.on('stream', remote => {
-              const a = document.getElementById('remoteAudio');
-              a.srcObject = remote; a.play().catch(() => {});
-            });
-          };
-          if (this.localStream) ans(this.localStream);
-          else ans(null);
-        });
-      } catch (_) { resolve(null); }
-    });
-  },
-  bindConn(conn) {
-    conn.on('open', () => {
-      if (!this.conns.includes(conn)) this.conns.push(conn);
-      if (State.isHost) {
-        conn.send({ type: 'WELCOME', game: State.activeGame, players: State.roomPlayers });
-        if (App.getOnlineSnapshot) conn.send({ type: 'STATE', payload: App.getOnlineSnapshot() });
-      }
-    });
-    conn.on('data', msg => {
-      if (!msg || !msg.type) return;
-      if (msg.type === 'CHAT') this.appendChatMsg(msg.senderNick, msg.text, false);
-      else if (msg.type === 'ROOM_CLOSED') {
-        this.onRoomClosedByHost();
-      } else if (msg.type === 'JOIN_INFO' && State.isHost) {
-        if (!State.roomPlayers.find(p => p.id === msg.user.userId)) {
-          State.roomPlayers.push({ id: msg.user.userId, nick: msg.user.nickname });
-          UI.toast(`👋 ${msg.user.nickname} bergabung ke Room!`);
-        }
-        this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
-        App.syncOnlinePlayerNames();
-      } else if (msg.type === 'PLAYERS') {
-        State.roomPlayers = msg.players || [];
-        const myIdx = State.roomPlayers.findIndex(p => p.id === State.user?.userId);
-        if (myIdx >= 0) State.seatIndex = myIdx;
-        App.syncOnlinePlayerNames();
-      } else if (msg.type === 'ACTION' && State.isHost) {
-        App.handleRemoteAction(msg.payload);
-      } else if (msg.type === 'STATE' && !State.isHost) {
-        App.applyOnlineSnapshot(msg.payload);
-      }
-    });
-    conn.on('close', () => { this.conns = this.conns.filter(c => c !== conn); });
-  },
-  broadcast(obj) {
-    this.conns.forEach(c => { try { if (c.open) c.send(obj); } catch (_) {} });
-  },
-
-  /* --- POLLING NOTIFIKASI UNDANGAN, PERMINTAAN MASUK & STATUS ROOM --- */
-  startNotifPolling() {
-    clearInterval(this.notifTimer);
-    const poll = async () => {
-      if (!State.user || State.mode !== 'online' || !navigator.onLine) return;
-      const res = await API.call('pollNotifications', {
-        userId: State.user.userId,
-        roomCode: State.roomCode || ''
-      });
-      if (!res.ok) return;
-
-      // 1. Jika sedang di Room dan Host keluar -> Room otomatis ditutup
-      if (State.roomCode && !State.isHost && res.roomClosed) {
-        this.onRoomClosedByHost();
-        return;
-      }
-
-      // 2. Sinkronkan daftar pemain & nickname secara real-time di semua game
-      if (State.roomCode && Array.isArray(res.roomPlayers)) {
-        const prev = JSON.stringify(State.roomPlayers);
-        const next = JSON.stringify(res.roomPlayers);
-        if (prev !== next) {
-          State.roomPlayers = res.roomPlayers;
-          const myIdx = State.roomPlayers.findIndex(p => p.id === State.user.userId);
-          if (myIdx >= 0) State.seatIndex = myIdx;
-          if (State.isHost) this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
-          App.syncOnlinePlayerNames();
-        }
-      }
-
-      // 3. Tampilkan popup Terima / Tolak jika ada Undangan atau Permintaan Masuk baru
-      if (!this.activeNotif && Array.isArray(res.notifications) && res.notifications.length) {
-        const fresh = res.notifications.find(n => !this.handledNotifIds.has(n.id));
-        if (fresh) {
-          this.activeNotif = fresh;
-          UI.showNotifModal(fresh);
-        }
-      }
-    };
-    poll();
-    this.notifTimer = setInterval(poll, 3500);
-  },
-
-  async respondNotif(accept) {
-    const n = this.activeNotif;
-    if (!n) { UI.closeModal('modalNotif'); return; }
-    const bA = document.getElementById('btnNotifAccept');
-    const bD = document.getElementById('btnNotifDecline');
-    if (bA) bA.disabled = true;
-    if (bD) bD.disabled = true;
-    try {
-      const res = await API.call('respondNotification', {
-        id: n.id,
-        userId: State.user.userId,
-        nickname: State.user.nickname,
-        accept: !!accept
-      });
-      this.handledNotifIds.add(n.id);
-      this.activeNotif = null;
-      UI.closeModal('modalNotif');
-      if (!res.ok) {
-        UI.toast('⛔ ' + (res.error || 'Gagal memproses notifikasi.'));
-        return;
-      }
-      if (!accept) {
-        UI.toast(n.type === 'INVITE' ? 'Undangan ditolak.' : `Permintaan ${n.fromNick} ditolak.`);
-        return;
-      }
-      if (n.type === 'INVITE') {
-        await this.enterApprovedRoom(res.roomCode, res);
-      } else {
-        State.roomPlayers = res.players || State.roomPlayers;
-        this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
-        App.syncOnlinePlayerNames();
-        UI.toast(`✅ ${n.fromNick} disetujui & masuk ke Room!`);
-      }
-    } finally {
-      if (bA) bA.disabled = false;
-      if (bD) bD.disabled = false;
-    }
-  },
-
-  async inviteUser(toUserId, toNick) {
-    if (!State.roomCode || !State.isHost) {
-      return UI.toast('⚠️ Buat Room game dulu di Lobby agar bisa mengundang teman!');
-    }
-    UI.toast('📩 Mengirim undangan ke ' + (toNick || 'teman') + '...');
-    const res = await API.call('sendInvite', {
-      roomCode: State.roomCode,
-      fromUserId: State.user.userId,
-      fromNick: State.user.nickname,
-      toUserId: toUserId || '',
-      toNickname: toNick || ''
-    });
-    if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal mengirim undangan.'));
-    UI.toast('✅ ' + res.message);
-  },
-
-  async inviteByNick() {
-    const inp = document.getElementById('inpInviteNick');
-    const nick = (inp?.value || '').trim();
-    if (!nick) return UI.toast('Ketik nickname teman yang ingin diundang.');
-    await this.inviteUser('', nick);
-    if (inp) inp.value = '';
-  },
-
-  async hostRoom(game) {
-    UI.closeModal('modalSetup');
-    if (State.roomCode) await this.closeCurrentRoom();
-    const maxP = Number(document.getElementById('setPlayers')?.value || (game === 'dam' ? 2 : 4));
-    const cardCount = Number(document.getElementById('setCardCount')?.value || 10);
-    const code = 'QP' + Math.floor(1000 + Math.random() * 9000);
-    UI.toast('Membuat Room Online ' + code + '...');
-    const peerId = await this.initPeer('quadplay-' + code);
-    State.roomCode = code; State.isHost = true; State.seatIndex = 0;
-    State.activeGame = null; State.roundNumber = 1; State.lastWinnerIdx = 0;
-    State.roomPlayers = [{ id: State.user.userId, nick: State.user.nickname }];
-    await API.call('createRoom', {
-      roomCode: code, hostId: State.user.userId, hostNick: State.user.nickname,
-      gameType: game, maxPlayers: maxP, peerId: peerId || '',
-      lat: State.user.lat || 0, lng: State.user.lng || 0
-    });
-    document.getElementById('chatRoomLbl').textContent = code;
-    document.getElementById('btnRoomShare').style.display = 'inline-flex';
-    document.getElementById('btnRoomInvite').style.display = 'inline-flex';
-    App.startGame(game, { maxPlayers: maxP, cardCount, online: true });
-    UI.toast(`✅ Room ${code} aktif! Klik tombol 🤝 Undang untuk mengajak teman.`);
-    this.startChatPolling();
-    this.startNotifPolling();
-  },
-
-  async joinByCode(explicitCode) {
-    const code = (explicitCode || document.getElementById('inpJoinCode')?.value || '').trim().toUpperCase();
-    if (!code) return UI.toast('Masukkan kode Room terlebih dahulu.');
-    if (State.roomCode === code) return UI.toast('Kamu sudah berada di Room ini.');
-    UI.toast('⏳ Mengirim permintaan masuk ke Host Room ' + code + '...');
-    const res = await API.call('requestJoinRoom', {
-      roomCode: code, userId: State.user.userId, nickname: State.user.nickname
-    });
-    if (!res.ok) return UI.toast('⛔ ' + (res.error || 'Gagal meminta masuk Room.'));
-    if (res.approved) {
-      await this.enterApprovedRoom(code, res);
-      return;
-    }
-    UI.toast(`⏳ Menunggu persetujuan Host (${res.hostNick || 'Host'}) untuk masuk Room ${code}...`);
-    this.waitJoinApproval(res.reqId, code);
-  },
-
-  waitJoinApproval(reqId, code) {
-    clearInterval(this.pendingJoinTimer);
-    let tries = 0;
-    this.pendingJoinTimer = setInterval(async () => {
-      if (++tries > 24) {
-        clearInterval(this.pendingJoinTimer);
-        UI.toast('⏳ Permintaan masuk Room habis waktu. Coba lagi.');
-        return;
-      }
-      const res = await API.call('checkJoinRequest', { reqId });
-      if (!res.ok) return;
-      if (res.status === 'APPROVED') {
-        clearInterval(this.pendingJoinTimer);
-        await this.enterApprovedRoom(code, res);
-      } else if (res.status === 'REJECTED') {
-        clearInterval(this.pendingJoinTimer);
-        UI.toast('⛔ Permintaan masuk Room ' + code + ' ditolak oleh Host.');
-      } else if (res.status === 'EXPIRED') {
-        clearInterval(this.pendingJoinTimer);
-        UI.toast('⚠️ Room ' + code + ' sudah ditutup atau kedaluwarsa.');
-      }
-    }, 2500);
-  },
-
-  async enterApprovedRoom(code, info) {
-    if (State.roomCode && State.roomCode !== code) await this.closeCurrentRoom();
-    const game = info.gameType || 'dam';
-    const maxP = Number(info.maxPlayers || 2);
-    await this.initPeer();
-    if (this.peer) {
-      const conn = this.peer.connect('quadplay-' + code);
-      this.bindConn(conn);
-      conn.on('open', () => {
-        conn.send({ type: 'JOIN_INFO', user: State.user });
-      });
-    }
-    State.roomCode = code;
-    State.isHost = false;
-    State.activeGame = null; State.roundNumber = 1; State.lastWinnerIdx = 0;
-    State.roomPlayers = info.players || [{ id: 'host', nick: 'Host' }, { id: State.user.userId, nick: State.user.nickname }];
-    const idx = State.roomPlayers.findIndex(p => p.id === State.user.userId);
-    State.seatIndex = idx >= 0 ? idx : Math.max(1, State.roomPlayers.length - 1);
-    UI.closeModal('modalOnlineHub');
-    UI.closeModal('modalSetup');
-    document.getElementById('chatRoomLbl').textContent = code;
-    document.getElementById('btnRoomShare').style.display = 'inline-flex';
-    document.getElementById('btnRoomInvite').style.display = 'none';
-    App.startGame(game, { maxPlayers: maxP, cardCount: 10, online: true });
-    UI.toast(`🎉 Berhasil masuk Room ${code}!`);
-    this.startChatPolling();
-    this.startNotifPolling();
-  },
-
-  async closeCurrentRoom() {
-    clearInterval(this.pendingJoinTimer);
-    if (!State.roomCode) return;
-    const code = State.roomCode;
-    const wasHost = State.isHost;
-    State.roomCode = null;
-    State.isHost = false;
-    State.roomPlayers = [];
-    document.getElementById('chatRoomLbl').textContent = 'GLOBAL';
-    document.getElementById('btnRoomShare').style.display = 'none';
-    document.getElementById('btnRoomInvite').style.display = 'none';
-    if (wasHost) {
-      this.broadcast({ type: 'ROOM_CLOSED' });
-      await API.call('closeRoom', { roomCode: code, hostId: State.user?.userId || '' });
-    } else {
-      await API.call('leaveRoom', { roomCode: code, userId: State.user?.userId || '' });
-    }
-    this.conns.forEach(c => { try { c.close(); } catch (_) {} });
-    this.conns = [];
-  },
-
-  onRoomClosedByHost() {
-    if (!State.roomCode) return;
-    State.roomCode = null;
-    State.isHost = false;
-    State.roomPlayers = [];
-    document.getElementById('chatRoomLbl').textContent = 'GLOBAL';
-    document.getElementById('btnRoomShare').style.display = 'none';
-    document.getElementById('btnRoomInvite').style.display = 'none';
-    this.conns.forEach(c => { try { c.close(); } catch (_) {} });
-    this.conns = [];
+    this.cleanupMedia();
     App.exitToLobby(true);
     UI.toast('🚪 Host telah keluar. Room otomatis ditutup.');
   },
@@ -1486,34 +1318,51 @@ const Net = {
     navigator.clipboard?.writeText(State.roomCode).catch(() => {});
     UI.toast(`📋 Kode Room ${State.roomCode} disalin! Kirim ke temanmu.`);
   },
+
   async toggleVoice() {
     const btn = document.getElementById('btnVoiceToggle');
+    this.unlockAllAudios();
     if (this.voiceOn) {
       this.voiceOn = false;
       this.localStream?.getTracks().forEach(t => t.stop());
       this.localStream = null;
+      Object.values(this.mediaCalls).forEach(c => { try { c.close(); } catch (_) {} });
+      this.mediaCalls = {};
       btn.textContent = '🎙️ Voice Off'; btn.className = 'btn3d rose sm';
       UI.toast('Mikrofon dimatikan.');
       return;
     }
+    if (!State.roomCode) {
+      return UI.toast('⚠️ Masuk ke Room Online bersama teman dulu untuk Voice Chat.');
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return UI.toast('⚠️ Perangkat/WebView belum mendukung akses mikrofon.');
+    }
     try {
-      this.localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      this.localStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
       this.voiceOn = true;
       btn.textContent = '🔊 Voice ON'; btn.className = 'btn3d emerald sm';
-      this.conns.forEach(c => {
-        if (this.peer && c.peer) {
-          const call = this.peer.call(c.peer, this.localStream);
-          call?.on('stream', remote => {
-            const a = document.getElementById('remoteAudio');
-            a.srcObject = remote; a.play().catch(() => {});
-          });
-        }
-      });
-      UI.toast('🎙️ Voice Chat Aktif! Kamu bisa bicara langsung.');
+
+      const myPeerId = this.peerIdFor(State.roomCode, State.user.userId);
+      if (!this.peer || this.peer.destroyed || !this.peer.open) {
+        await this.initPeer(myPeerId);
+      }
+      // Hubungi suara ke seluruh pemain lain di Room
+      const targets = (State.roomPlayers || [])
+        .filter(p => p.id && p.id !== State.user.userId)
+        .map(p => this.peerIdFor(State.roomCode, p.id));
+      targets.forEach(tid => this.callPeerVoice(tid));
+      this.broadcast({ type: 'VOICE_PING', peerId: myPeerId });
+      UI.toast(targets.length
+        ? '🎙️ Voice Chat Aktif! Menghubungkan suara ke teman di Room...'
+        : '🎙️ Voice Chat Aktif! Suara otomatis terhubung begitu teman masuk Room.');
     } catch (e) {
-      UI.toast('⚠️ Izin mikrofon ditolak atau tidak tersedia.');
+      UI.toast('⚠️ Izin mikrofon ditolak! Izinkan mikrofon di pengaturan HP.');
     }
   },
+
   appendChatMsg(nick, text, isMe) {
     const box = document.getElementById('chatMsgs');
     const div = document.createElement('div');
@@ -1552,7 +1401,7 @@ const Net = {
           if (m.senderId !== State.user?.userId) this.appendChatMsg(m.senderNick, m.message, false);
         });
       }
-    }, 3500);
+    }, 2500);
   },
   requestGPS() {
     if (!navigator.geolocation) return UI.toast('Perangkat tidak mendukung GPS.');
@@ -1929,7 +1778,13 @@ const DamGame = {
   },
   syncIfHost() { if (this.online && State.isHost) Net.broadcast({ type: 'STATE', payload: this.snapshot() }); },
   snapshot() { return { board: this.board, turn: this.turn, over: this.over }; },
-  applySnapshot(s) { this.board = s.board; this.turn = s.turn; this.over = s.over; this.draw(); this.updateHud(); }
+  applySnapshot(s) {
+    this.board = s.board; this.turn = s.turn; this.over = s.over;
+    this.selected = null; this.validMoves = []; this.chainPiece = null;
+    const btn = document.getElementById('damStopChainBtn');
+    if (btn) btn.style.display = 'none';
+    this.draw(); this.updateHud();
+  }
 };
 
 /* =========================================================
@@ -3007,7 +2862,11 @@ const JenderalGame = {
     this.players.forEach((p, i) => { p.name = State.roomPlayers[i]?.nick || (i === 0 ? 'Host' : `Menunggu P${i+1}`); });
     this.render();
   },
-  applySnapshot(s) { Object.assign(this, s); this.render(); }
+  applySnapshot(s) {
+    Object.assign(this, s);
+    if (this.turn !== this.mySeat()) { this.selectedIds = []; this.hintIds = []; }
+    this.render();
+  }
 };
 
 /* =========================================================
