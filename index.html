@@ -308,15 +308,26 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
     <div id="gameWorkspace" class="game-workspace"></div>
   </section>
 
-  <!-- FLOATING COMMS (CHAT + VOICE) -->
+  <!-- FLOATING COMMS (LOBBY: CHAT SAJA | ROOM: CHAT + VOICE) -->
   <div class="comms-fab" id="commsFab" style="display:none">
-    <button class="btn3d rose sm" id="btnVoiceToggle" onclick="Net.toggleVoice()">🎙️ Voice Off</button>
+    <button class="btn3d rose sm" id="btnVoiceToggle" style="display:none" onclick="Net.toggleVoice()">🎙️ Voice Off</button>
     <button class="btn3d primary sm" onclick="UI.toggleChat()">💬 Chat <span id="chatUnread" style="display:none;background:#f43f5e;padding:1px 6px;border-radius:99px;font-size:.7rem">0</span></button>
   </div>
   <div class="chat-drawer" id="chatDrawer">
     <div class="chat-head">
-      <span>⚡ Super-Fast Chat (<span id="chatRoomLbl">GLOBAL</span>)</span>
+      <span>💬 Chat (<span id="chatRoomLbl">GLOBAL</span>)</span>
       <button class="btn3d dark sm" onclick="UI.toggleChat()">✕</button>
+    </div>
+    <div style="display:flex;gap:4px;padding:6px 8px;background:rgba(15,23,42,.92);border-bottom:1px solid var(--border)">
+      <button type="button" class="seg-btn active" id="chatTabGlobal" style="flex:1;padding:5px 6px;font-size:.72rem" onclick="Net.setChatTab('global')">🌐 Global</button>
+      <button type="button" class="seg-btn" id="chatTabDm" style="flex:1;padding:5px 6px;font-size:.72rem" onclick="Net.setChatTab('dm')">👤 Privat</button>
+      <button type="button" class="seg-btn" id="chatTabRoom" style="flex:1;padding:5px 6px;font-size:.72rem;display:none" onclick="Net.setChatTab('room')">🎮 Room</button>
+    </div>
+    <div id="chatDmBar" style="display:none;padding:6px 8px;gap:5px;align-items:center;background:rgba(15,23,42,.75);border-bottom:1px solid var(--border)">
+      <select id="chatDmSelect" class="inp" style="flex:1;margin:0;padding:6px 8px;font-size:.76rem" onchange="Net.selectDmUser(this.value)">
+        <option value="">-- Pilih pemain tujuan (chat 2 hari) --</option>
+      </select>
+      <button type="button" class="btn3d dark sm" onclick="Net.loadChatUsers(true)" title="Muat ulang daftar pemain">🔄</button>
     </div>
     <div class="chat-msgs" id="chatMsgs"></div>
     <div class="chat-emotes">
@@ -327,7 +338,7 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
       <button class="pill" onclick="Net.sendChat('😱 Waduh!')">😱</button>
     </div>
     <div class="chat-inp-row">
-      <input id="chatInput" class="inp" placeholder="Ketik pesan super cepat..." onkeydown="if(event.key==='Enter')Net.sendChatInput()">
+      <input id="chatInput" class="inp" placeholder="Ketik pesan..." onkeydown="if(event.key==='Enter')Net.sendChatInput()">
       <button class="btn3d emerald sm" onclick="Net.sendChatInput()">Kirim</button>
     </div>
   </div>
@@ -618,6 +629,18 @@ const UI = {
     document.getElementById('regBoxNew').style.display = tab === 'new' ? 'block' : 'none';
     document.getElementById('regBoxGmail').style.display = tab === 'gmail' ? 'block' : 'none';
   },
+  updateCommsVisibility() {
+    const isOnline = State.mode === 'online';
+    const inRoom = Boolean(isOnline && State.roomCode);
+    const fab = document.getElementById('commsFab');
+    const voiceBtn = document.getElementById('btnVoiceToggle');
+    const roomTab = document.getElementById('chatTabRoom');
+    if (fab) fab.style.display = isOnline ? 'flex' : 'none';
+    // Voice Chat & Tab Chat Room HANYA muncul saat berada di dalam Room Online
+    if (voiceBtn) voiceBtn.style.display = inRoom ? 'inline-flex' : 'none';
+    if (roomTab) roomTab.style.display = inRoom ? 'inline-block' : 'none';
+    if (!inRoom && Net.voiceOn) Net.stopVoice(true);
+  },
   setMode(m) {
     if (m === 'online' && !navigator.onLine) {
       this.toast('Tidak ada koneksi internet. Beralih ke mode Offline (AI).');
@@ -629,7 +652,8 @@ const UI = {
     const pill = document.getElementById('netStatusPill');
     pill.textContent = m === 'online' ? '🌐 ONLINE' : '🤖 OFFLINE';
     pill.className = 'pill ' + (m === 'online' ? 'online' : 'offline');
-    document.getElementById('commsFab').style.display = m === 'online' ? 'flex' : 'none';
+    this.updateCommsVisibility();
+    if (m === 'online' && State.user) Net.startChatPolling();
     SFX.click();
   },
   togglePlayMode() { this.setMode(State.mode === 'online' ? 'offline' : 'online'); },
@@ -783,6 +807,8 @@ const UI = {
     if (d.classList.contains('open')) {
       State.unreadChat = 0;
       document.getElementById('chatUnread').style.display = 'none';
+      if (Net.chatTab === 'dm') Net.loadChatUsers();
+      Net.fetchChatNow();
     }
     SFX.click();
   },
@@ -825,6 +851,9 @@ const Net = {
   localStream: null,
   silentStream: null,
   voiceOn: false,
+  chatTab: 'global', // 'global' | 'dm' | 'room'
+  dmTarget: null,    // { userId, nickname }
+  chatUsers: [],
   lastChatTs: 0,
   chatTimer: null,
   notifTimer: null,
@@ -951,7 +980,11 @@ const Net = {
     });
     conn.on('data', msg => {
       if (!msg || !msg.type) return;
-      if (msg.type === 'CHAT') this.appendChatMsg(msg.senderNick, msg.text, false);
+      if (msg.type === 'CHAT') {
+        if (!msg.channel || msg.channel === this.currentChatChannel()) {
+          this.appendChatMsg(msg.senderNick, msg.text, false);
+        }
+      }
       else if (msg.type === 'ROOM_CLOSED') this.onRoomClosedByHost();
       else if (msg.type === 'VOICE_PING' && this.voiceOn && this.localStream && msg.peerId) {
         this.callPeerVoice(msg.peerId);
@@ -1198,9 +1231,10 @@ const Net = {
       gameType: game, maxPlayers: maxP, peerId: myPeerId,
       lat: State.user.lat || 0, lng: State.user.lng || 0
     });
-    document.getElementById('chatRoomLbl').textContent = code;
     document.getElementById('btnRoomShare').style.display = 'inline-flex';
     document.getElementById('btnRoomInvite').style.display = 'inline-flex';
+    UI.updateCommsVisibility();
+    this.setChatTab('room');
     App.startGame(game, { maxPlayers: maxP, cardCount, online: true });
     UI.toast(`✅ Room ${code} aktif! Klik tombol 🤝 Undang untuk mengajak teman.`);
     this.startChatPolling();
@@ -1259,9 +1293,10 @@ const Net = {
 
     UI.closeModal('modalOnlineHub');
     UI.closeModal('modalSetup');
-    document.getElementById('chatRoomLbl').textContent = code;
     document.getElementById('btnRoomShare').style.display = 'inline-flex';
     document.getElementById('btnRoomInvite').style.display = 'none';
+    UI.updateCommsVisibility();
+    this.setChatTab('room');
     App.startGame(game, { maxPlayers: maxP, cardCount: 15, online: true });
     if (info.state) this.processIncomingState(info.stateVer || 1, info.state);
     UI.toast(`🎉 Berhasil masuk Room ${code}!`);
@@ -1280,17 +1315,30 @@ const Net = {
     this.conns = [];
   },
 
+  stopVoice(silent = false) {
+    this.voiceOn = false;
+    this.localStream?.getTracks().forEach(t => t.stop());
+    this.localStream = null;
+    Object.values(this.mediaCalls).forEach(c => { try { c.close(); } catch (_) {} });
+    this.mediaCalls = {};
+    const btn = document.getElementById('btnVoiceToggle');
+    if (btn) { btn.textContent = '🎙️ Voice Off'; btn.className = 'btn3d rose sm'; }
+    if (!silent) UI.toast('Mikrofon dimatikan.');
+  },
+
   async closeCurrentRoom() {
     clearTimeout(this.pendingJoinTimer);
-    if (!State.roomCode) return;
+    if (!State.roomCode) { UI.updateCommsVisibility(); return; }
     const code = State.roomCode;
     const wasHost = State.isHost;
     State.roomCode = null;
     State.isHost = false;
     State.roomPlayers = [];
-    document.getElementById('chatRoomLbl').textContent = 'GLOBAL';
+    this.stopVoice(true);
     document.getElementById('btnRoomShare').style.display = 'none';
     document.getElementById('btnRoomInvite').style.display = 'none';
+    UI.updateCommsVisibility();
+    if (this.chatTab === 'room') this.setChatTab('global');
     if (wasHost) {
       this.broadcast({ type: 'ROOM_CLOSED' });
       await API.call('closeRoom', { roomCode: code, hostId: State.user?.userId || '' });
@@ -1305,9 +1353,11 @@ const Net = {
     State.roomCode = null;
     State.isHost = false;
     State.roomPlayers = [];
-    document.getElementById('chatRoomLbl').textContent = 'GLOBAL';
+    this.stopVoice(true);
     document.getElementById('btnRoomShare').style.display = 'none';
     document.getElementById('btnRoomInvite').style.display = 'none';
+    UI.updateCommsVisibility();
+    if (this.chatTab === 'room') this.setChatTab('global');
     this.cleanupMedia();
     App.exitToLobby(true);
     UI.toast('🚪 Host telah keluar. Room otomatis ditutup.');
@@ -1323,17 +1373,11 @@ const Net = {
     const btn = document.getElementById('btnVoiceToggle');
     this.unlockAllAudios();
     if (this.voiceOn) {
-      this.voiceOn = false;
-      this.localStream?.getTracks().forEach(t => t.stop());
-      this.localStream = null;
-      Object.values(this.mediaCalls).forEach(c => { try { c.close(); } catch (_) {} });
-      this.mediaCalls = {};
-      btn.textContent = '🎙️ Voice Off'; btn.className = 'btn3d rose sm';
-      UI.toast('Mikrofon dimatikan.');
+      this.stopVoice(false);
       return;
     }
     if (!State.roomCode) {
-      return UI.toast('⚠️ Masuk ke Room Online bersama teman dulu untuk Voice Chat.');
+      return UI.toast('⚠️ Voice Chat hanya aktif saat berada di dalam Room bersama teman.');
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return UI.toast('⚠️ Perangkat/WebView belum mendukung akses mikrofon.');
@@ -1349,25 +1393,98 @@ const Net = {
       if (!this.peer || this.peer.destroyed || !this.peer.open) {
         await this.initPeer(myPeerId);
       }
-      // Hubungi suara ke seluruh pemain lain di Room
+      // Hanya menghubungi teman yang berada di dalam Room yang sama
       const targets = (State.roomPlayers || [])
         .filter(p => p.id && p.id !== State.user.userId)
         .map(p => this.peerIdFor(State.roomCode, p.id));
       targets.forEach(tid => this.callPeerVoice(tid));
       this.broadcast({ type: 'VOICE_PING', peerId: myPeerId });
       UI.toast(targets.length
-        ? '🎙️ Voice Chat Aktif! Menghubungkan suara ke teman di Room...'
-        : '🎙️ Voice Chat Aktif! Suara otomatis terhubung begitu teman masuk Room.');
+        ? '🎙️ Voice Chat Room Aktif! Menghubungkan suara ke teman satu Room...'
+        : '🎙️ Voice Chat Room Aktif! Suara terhubung otomatis saat teman masuk Room.');
     } catch (e) {
       UI.toast('⚠️ Izin mikrofon ditolak! Izinkan mikrofon di pengaturan HP.');
     }
   },
 
+  /* --- CHAT 3 SALURAN: GLOBAL, PRIVAT (2 HARI), ROOM-ONLY --- */
+  currentChatChannel() {
+    if (this.chatTab === 'room' && State.roomCode) return 'ROOM_' + State.roomCode;
+    if (this.chatTab === 'dm' && this.dmTarget && State.user) {
+      const pair = [String(State.user.userId), String(this.dmTarget.userId)].sort();
+      return 'DM_' + pair[0] + '_' + pair[1];
+    }
+    if (this.chatTab === 'dm') return '';
+    return 'GLOBAL';
+  },
+  setChatTab(tab) {
+    if (tab === 'room' && !State.roomCode) tab = 'global';
+    this.chatTab = tab;
+    document.getElementById('chatTabGlobal')?.classList.toggle('active', tab === 'global');
+    document.getElementById('chatTabDm')?.classList.toggle('active', tab === 'dm');
+    document.getElementById('chatTabRoom')?.classList.toggle('active', tab === 'room');
+    const dmBar = document.getElementById('chatDmBar');
+    if (dmBar) dmBar.style.display = tab === 'dm' ? 'flex' : 'none';
+
+    const lbl = document.getElementById('chatRoomLbl');
+    if (lbl) {
+      if (tab === 'room') lbl.textContent = 'ROOM ' + (State.roomCode || '');
+      else if (tab === 'dm') lbl.textContent = this.dmTarget ? ('DM: ' + this.dmTarget.nickname) : 'PILIH USER';
+      else lbl.textContent = 'GLOBAL';
+    }
+    const box = document.getElementById('chatMsgs');
+    if (box) {
+      box.innerHTML = (tab === 'dm' && !this.dmTarget)
+        ? '<p class="small-muted" style="text-align:center;margin:auto">Pilih pemain di dropdown atas untuk mulai chat privat (tersimpan 2 hari).</p>'
+        : '';
+    }
+    this.lastChatTs = 0;
+    if (tab === 'dm') this.loadChatUsers();
+    this.fetchChatNow();
+  },
+  async loadChatUsers(force = false) {
+    if (!State.user || !navigator.onLine) return;
+    if (!force && this.chatUsers.length) return;
+    const res = await API.call('listChatUsers', { userId: State.user.userId });
+    if (!res.ok || !Array.isArray(res.users)) return;
+    this.chatUsers = res.users;
+    const sel = document.getElementById('chatDmSelect');
+    if (!sel) return;
+    const curVal = this.dmTarget ? this.dmTarget.userId : '';
+    sel.innerHTML = '<option value="">-- Pilih pemain tujuan (chat 2 hari) --</option>' +
+      this.chatUsers.map(u => `<option value="${u.userId}" ${u.userId === curVal ? 'selected' : ''}>${u.nickname}</option>`).join('');
+  },
+  selectDmUser(userId) {
+    if (!userId) {
+      this.dmTarget = null;
+      this.setChatTab('dm');
+      return;
+    }
+    const found = this.chatUsers.find(u => u.userId === userId);
+    this.dmTarget = found || { userId, nickname: userId };
+    this.setChatTab('dm');
+  },
+  openDmWith(userId, nickname) {
+    if (!this.chatUsers.some(u => u.userId === userId)) {
+      this.chatUsers.unshift({ userId, nickname });
+    }
+    this.dmTarget = { userId, nickname };
+    const sel = document.getElementById('chatDmSelect');
+    if (sel) {
+      sel.innerHTML = '<option value="">-- Pilih pemain tujuan (chat 2 hari) --</option>' +
+        this.chatUsers.map(u => `<option value="${u.userId}" ${u.userId === userId ? 'selected' : ''}>${u.nickname}</option>`).join('');
+    }
+    UI.closeModal('modalOnlineHub');
+    const d = document.getElementById('chatDrawer');
+    if (d && !d.classList.contains('open')) d.classList.add('open');
+    this.setChatTab('dm');
+  },
   appendChatMsg(nick, text, isMe) {
     const box = document.getElementById('chatMsgs');
+    if (!box) return;
     const div = document.createElement('div');
     div.className = 'cmsg' + (isMe ? ' me' : '');
-    div.innerHTML = `<div style="font-size:.68rem;opacity:.75;font-weight:800">${nick}</div><div>${text.replace(/</g,'&lt;')}</div>`;
+    div.innerHTML = `<div style="font-size:.68rem;opacity:.75;font-weight:800">${nick}</div><div>${String(text).replace(/</g,'&lt;')}</div>`;
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
     if (!isMe && !document.getElementById('chatDrawer').classList.contains('open')) {
@@ -1383,25 +1500,46 @@ const Net = {
     inp.value = '';
   },
   sendChat(text) {
+    const ch = this.currentChatChannel();
+    if (!ch) {
+      UI.toast('⚠️ Pilih dulu pemain yang ingin kamu chat di tab Privat!');
+      return;
+    }
     const nick = State.user?.nickname || 'Player';
     this.appendChatMsg(nick, text, true);
-    this.broadcast({ type: 'CHAT', senderNick: nick, text });
+    // Hanya broadcast P2P ke teman satu Room jika berada di tab Chat Room
+    if (this.chatTab === 'room' && State.roomCode) {
+      this.broadcast({ type: 'CHAT', channel: ch, senderNick: nick, text });
+    }
     if (State.mode === 'online') {
-      API.call('sendChat', { roomCode: State.roomCode || 'GLOBAL', senderId: State.user?.userId, senderNick: nick, message: text });
+      API.call('sendChat', {
+        roomCode: ch,
+        senderId: State.user?.userId,
+        senderNick: nick,
+        message: text
+      });
+    }
+  },
+  async fetchChatNow() {
+    if (State.mode !== 'online' || !State.user || !navigator.onLine) return;
+    const ch = this.currentChatChannel();
+    if (!ch) return;
+    const res = await API.call('getChat', { roomCode: ch, userId: State.user.userId, since: this.lastChatTs });
+    if (res.ok && Array.isArray(res.messages) && res.messages.length) {
+      // Pastikan user belum berpindah tab saat respons tiba
+      if (this.currentChatChannel() !== ch) return;
+      res.messages.forEach(m => {
+        this.lastChatTs = Math.max(this.lastChatTs, m.timestamp);
+        const isMe = m.senderId === State.user?.userId;
+        if (!isMe || document.getElementById('chatMsgs').children.length === 0) {
+          this.appendChatMsg(m.senderNick, m.message, isMe);
+        }
+      });
     }
   },
   startChatPolling() {
     clearInterval(this.chatTimer);
-    this.chatTimer = setInterval(async () => {
-      if (State.mode !== 'online' || !CONFIG.gasUrl) return;
-      const res = await API.call('getChat', { roomCode: State.roomCode || 'GLOBAL', since: this.lastChatTs });
-      if (res.ok && res.messages.length) {
-        res.messages.forEach(m => {
-          this.lastChatTs = Math.max(this.lastChatTs, m.timestamp);
-          if (m.senderId !== State.user?.userId) this.appendChatMsg(m.senderNick, m.message, false);
-        });
-      }
-    }, 2500);
+    this.chatTimer = setInterval(() => this.fetchChatNow(), 2500);
   },
   requestGPS() {
     if (!navigator.geolocation) return UI.toast('Perangkat tidak mendukung GPS.');
@@ -1433,7 +1571,7 @@ const Net = {
       html += `<div class="small-muted" style="margin:8px 0 5px;font-weight:800">👥 PEMAIN ONLINE ≤ 2 KM:</div>`;
       html += res.users.map(u => {
         const safeNick = String(u.nickname || '').replace(/'/g, "\\'");
-        return `<div class="list-row"><div><strong>${u.nickname}</strong> ${Rank.badgeHtml(u.wins)}<div class="small-muted">📍 ${u.distanceKm} km darimu</div></div><button class="btn3d primary sm" onclick="Net.inviteUser('${u.userId}','${safeNick}')">📩 Undang</button></div>`;
+        return `<div class="list-row"><div><strong>${u.nickname}</strong> ${Rank.badgeHtml(u.wins)}<div class="small-muted">📍 ${u.distanceKm} km darimu</div></div><div style="display:flex;gap:4px"><button class="btn3d dark sm" onclick="Net.openDmWith('${u.userId}','${safeNick}')">💬</button><button class="btn3d primary sm" onclick="Net.inviteUser('${u.userId}','${safeNick}')">📩 Undang</button></div></div>`;
       }).join('');
     }
     el.innerHTML = html || '<p class="small-muted">Belum ada pemain lain aktif dalam radius 2 km saat ini. Buat Room dan undang teman lewat Nickname atau Kode!</p>';
@@ -2173,8 +2311,9 @@ const JenderalGame = {
   tableCombo: null, tableHistory: [], lastPlayIdx: -1, passedCount: 0,
   jenderalWinPending: false, // true di Ronde 2+ saat Jenderal dijatuhkan melawan Joker
   selectedIds: [], hintIds: [], mustPlayCardId: null,
-  _cycleType: '', _cycleIdx: 0,
-  over: false, online: false, cardCount: 10,
+  _activeRecType: '', _cycleMap: {},
+  _handScrollLeft: 0, _lastHistoryLen: 0,
+  over: false, online: false, cardCount: 15,
 
   lbl(v) { return v === 98 ? 'JK' : v === 99 ? 'JK' : ({ 11:'J', 12:'Q', 13:'K', 14:'A' }[v] || String(v)); },
   fmtId(id) {
@@ -2234,8 +2373,9 @@ const JenderalGame = {
     this.tableCombo = null; this.tableHistory = []; this.lastPlayIdx = -1; this.passedCount = 0;
     this.jenderalWinPending = false;
     this.selectedIds = []; this.hintIds = []; this.mustPlayCardId = null;
-    this._cycleType = ''; this._cycleIdx = 0; this.over = false;
-
+    this._activeRecType = ''; this._cycleMap = {};
+    this._handScrollLeft = 0; this._lastHistoryLen = 0;
+    this.over = false;
     if (State.roundNumber === 1) {
       this.phase = 'OPENING_TRIS';
       this.openingDecided = Array(n).fill(false);
@@ -2271,6 +2411,38 @@ const JenderalGame = {
     if (cards.length === 4 && noJoker && cards.every(c => c.val === cards[0].val)) {
       return { type: 'JENDERAL', cards, rank: this.TRIS_RANK[cards[0].val] };
     }
+    // TRIS GANDENG (5 kartu = 3 kartu sama + 2 kartu sama, khusus Ronde 2+)
+    // - Tris 2: tidak bisa digandeng (Tris terendah)
+    // - Tris 3: bisa digandeng dengan pair angka berapa pun (non-Joker), WAJIB ada 3♣ di dalam Tris 3
+    // - Tris 4..AS: gandeng harus lebih rendah nilainya (3 s.d. di bawah angka Tris, mis. Tris J -> 3..10, Tris Q -> 3..J)
+    if (cards.length === 5 && noJoker) {
+      const byVal = {};
+      cards.forEach(c => { (byVal[c.val] = byVal[c.val] || []).push(c); });
+      const groups = Object.values(byVal);
+      if (groups.length === 2) {
+        const tris = groups.find(g => g.length === 3);
+        const pair = groups.find(g => g.length === 2);
+        if (tris && pair) {
+          const tVal = tris[0].val;
+          const pVal = pair[0].val;
+          let validPair = false;
+          if (tVal === 3) {
+            validPair = tris.some(c => c.id === '3♣');
+          } else if (tVal >= 4 && tVal <= 14) {
+            validPair = (pVal >= 3 && pVal < tVal);
+          }
+          if (validPair) {
+            return {
+              type: 'TRIS_GANDENG',
+              cards: [...tris, ...pair],
+              rank: this.TRIS_RANK[tVal],
+              trisVal: tVal,
+              pairVal: pVal
+            };
+          }
+        }
+      }
+    }
     // TANGGA: minimal 3 sampai 13 kartu lambang SAMA, berurutan 2,3,4...10,J,Q,K,A (2 terkecil!)
     if (cards.length >= 3 && cards.length <= 13 && noJoker && cards.every(c => c.suit === cards[0].suit)) {
       const sorted = cards.slice().sort((a, b) => a.val - b.val);
@@ -2286,41 +2458,27 @@ const JenderalGame = {
   },
   canBeat(combo, table, player) {
     if (!combo) return false;
+    // Tris Gandeng hanya berlaku di Ronde 2 dan seterusnya
+    if (combo.type === 'TRIS_GANDENG' && State.roundNumber < 2) return false;
     // Aturan mutlak: Pemilik kartu Joker tidak boleh menjatuhkan kartu Jenderal (hangus)
     if (combo.type === 'JENDERAL' && (player?.ownsJoker || player?.hand?.some(c => this.isJoker(c)))) {
       return false;
     }
     if (!table) {
-      // Bebas jalan: Tunggal, Tris, Tangga, atau Joker (Jenderal hanya untuk mengalahkan Joker/Jenderal)
       return combo.type !== 'JENDERAL';
     }
-    // Melawan Joker: HANYA Kartu Jenderal (pemilik Joker sudah diblokir di atas)
-    if (table.type === 'JOKER') {
-      return combo.type === 'JENDERAL';
-    }
-    // Melawan Jenderal: HANYA Jenderal yang angkanya lebih tinggi (2 < 3 < ... < A)
-    if (table.type === 'JENDERAL') {
-      return combo.type === 'JENDERAL' && combo.rank > table.rank;
-    }
-    // Melawan Kartu Truf 2: HANYA Joker sesuai warna (Hitam -> ♠/♣, Merah -> ♥/♦)
+    if (table.type === 'JOKER') return combo.type === 'JENDERAL';
+    if (table.type === 'JENDERAL') return combo.type === 'JENDERAL' && combo.rank > table.rank;
     if (table.type === 'SINGLE' && table.cards[0].val === 2) {
       return combo.type === 'JOKER' && combo.color === table.color;
     }
-    // Melawan Kartu Tunggal 3..A:
-    // - Kartu tunggal biasa wajib SAMA LAMBANG & lebih tinggi (termasuk 2 lambang sama)
-    // - Joker sesuai warna (Hitam untuk ♠/♣, Merah untuk ♥/♦) bisa membunuh 3..As..2
     if (table.type === 'SINGLE') {
       if (combo.type === 'JOKER') return combo.color === table.color;
       return combo.type === 'SINGLE' && combo.suit === table.suit && combo.rank > table.rank;
     }
-    // Melawan Tris: bebas lambang, angka lebih tinggi (2..A)
-    if (table.type === 'TRIS') {
-      return combo.type === 'TRIS' && combo.rank > table.rank;
-    }
-    // Melawan Tangga: bebas lambang, jumlah kartu HARUS SAMA, nilai lebih tinggi
-    if (table.type === 'TANGGA') {
-      return combo.type === 'TANGGA' && combo.len === table.len && combo.rank > table.rank;
-    }
+    if (table.type === 'TRIS') return combo.type === 'TRIS' && combo.rank > table.rank;
+    if (table.type === 'TRIS_GANDENG') return combo.type === 'TRIS_GANDENG' && combo.rank > table.rank;
+    if (table.type === 'TANGGA') return combo.type === 'TANGGA' && combo.len === table.len && combo.rank > table.rank;
     return false;
   },
   findCombos(hand, targetType, exactLen = 0) {
@@ -2330,6 +2488,27 @@ const JenderalGame = {
     if (targetType === 'TRIS') {
       Object.values(byVal).forEach(g => { if (g.length >= 3) res.push(g.slice(0, 3)); });
       res.sort((a, b) => this.TRIS_RANK[a[0].val] - this.TRIS_RANK[b[0].val]);
+    } else if (targetType === 'TRIS_GANDENG') {
+      const vals = Object.keys(byVal).map(Number).sort((a, b) => this.TRIS_RANK[a] - this.TRIS_RANK[b]);
+      for (const tVal of vals) {
+        const tg = byVal[tVal];
+        if (!tg || tg.length < 3 || tVal === 2) continue;
+        let tris3 = tg.slice(0, 3);
+        if (tVal === 3) {
+          const c3 = tg.find(c => c.id === '3♣');
+          if (!c3) continue; // Tris 3 wajib punya 3 Keriting (3♣)
+          tris3 = [c3, ...tg.filter(c => c.id !== '3♣').slice(0, 2)];
+        }
+        const pairVals = vals.filter(pVal => {
+          if (pVal === tVal || !byVal[pVal] || byVal[pVal].length < 2) return false;
+          if (tVal === 3) return true; // Tris 3 (dengan 3♣) bisa gandeng dengan pair angka berapa pun (non-Joker)
+          return pVal >= 3 && pVal < tVal; // Tris 4..AS hanya bisa gandeng 3 s.d. di bawah nilai Trisnya
+        });
+        pairVals.sort((a, b) => this.SINGLE_RANK[a] - this.SINGLE_RANK[b]);
+        for (const pVal of pairVals) {
+          res.push([...tris3, ...byVal[pVal].slice(0, 2)]);
+        }
+      }
     } else if (targetType === 'JENDERAL') {
       Object.values(byVal).forEach(g => { if (g.length === 4) res.push(g); });
       res.sort((a, b) => this.TRIS_RANK[a[0].val] - this.TRIS_RANK[b[0].val]);
@@ -2358,7 +2537,21 @@ const JenderalGame = {
     return res;
   },
   identify(type) {
+    // Jika tombol kombinasi yang sama diklik lagi -> langsung UNSELECT!
+    if (this._activeRecType === type && this.selectedIds.length > 0) {
+      this.selectedIds = [];
+      this.hintIds = [];
+      this._activeRecType = '';
+      this._cycleMap[type] = (this._cycleMap[type] || 0) + 1;
+      SFX.click();
+      this.render();
+      return;
+    }
     const me = this.players[this.mySeat()];
+    if (type === 'TRIS_GANDENG' && State.roundNumber < 2) {
+      SFX.err();
+      return UI.toast('⛔ Tris Gandeng hanya berlaku di Ronde 2 dan seterusnya!');
+    }
     if (type === 'JENDERAL' && me.ownsJoker) {
       SFX.err();
       return UI.toast('⛔ Kamu pemilik Joker — Kartu Jenderalmu hangus! Bongkar jadi Tris, Tangga, atau Tunggal.');
@@ -2371,15 +2564,17 @@ const JenderalGame = {
     }
     if (!found.length) {
       SFX.err();
-      return UI.toast(wantLen ? `Tidak ada Tangga ${wantLen} kartu di tanganmu.` : `Tidak ada ${type} di tanganmu.`);
+      const nm = type === 'TRIS_GANDENG' ? 'Tris Gandeng' : type;
+      return UI.toast(wantLen ? `Tidak ada Tangga ${wantLen} kartu di tanganmu.` : `Tidak ada ${nm} di tanganmu.`);
     }
-    if (this._cycleType === type) this._cycleIdx = (this._cycleIdx + 1) % found.length;
-    else { this._cycleType = type; this._cycleIdx = 0; }
-    const pick = found[this._cycleIdx];
+    const idx = (this._cycleMap[type] || 0) % found.length;
+    const pick = found[idx];
     this.selectedIds = pick.map(c => c.id);
     this.hintIds = this.selectedIds.slice();
+    this._activeRecType = type;
     SFX.card();
-    UI.toast(`🔍 ${type} (${this._cycleIdx + 1}/${found.length}) — ${pick.length} kartu dipilih!`);
+    const nm = type === 'TRIS_GANDENG' ? 'Tris Gandeng' : type;
+    UI.toast(`🔍 ${nm} (${idx + 1}/${found.length}) dipilih — klik tombol lagi untuk batal pilih.`);
     this.render();
   },
   mySeat() { return this.online ? State.seatIndex : 0; },
@@ -2477,10 +2672,16 @@ const JenderalGame = {
   },
 
   toggleSelect(id) {
-    const idx = this.selectedIds.indexOf(id);
-    if (idx >= 0) this.selectedIds.splice(idx, 1);
-    else this.selectedIds.push(id);
-    SFX.click(); this.render();
+    this._activeRecType = '';
+    this.hintIds = [];
+    // Klik kartu di tangan: hanya boleh pilih 1 kartu tunggal (pindah kartu langsung memindahkan pilihan)
+    if (this.selectedIds.length === 1 && this.selectedIds[0] === id) {
+      this.selectedIds = [];
+    } else {
+      this.selectedIds = [id];
+    }
+    SFX.click();
+    this.render();
   },
   humanPlay() {
     if (this.over || this.phase !== 'PLAY') return;
@@ -2544,7 +2745,7 @@ const JenderalGame = {
     this.lastPlayIdx = seat;
     this.passedCount = 0;
     this.mustPlayCardId = null;
-    if (seat === this.mySeat()) { this.selectedIds = []; this.hintIds = []; }
+    if (seat === this.mySeat()) { this.selectedIds = []; this.hintIds = []; this._activeRecType = ''; }
     SFX.card();
 
     // Cek mekanik Kartu Jenderal (mengalahkan Joker / adu Jenderal lebih tinggi)
@@ -2624,11 +2825,17 @@ const JenderalGame = {
       const cl = this.classify(g);
       if (this.canBeat(cl, this.tableCombo, p)) candidates.push({ cards: g, combo: cl });
     });
-    // 3. Tris
-    this.findCombos(p.hand, 'TRIS').forEach(g => {
-      const cl = this.classify(g);
-      if (this.canBeat(cl, this.tableCombo, p)) candidates.push({ cards: g, combo: cl });
-    });
+    // 3. Tris Gandeng (Ronde 2+) & Tris
+if (State.roundNumber >= 2) {
+  this.findCombos(p.hand, 'TRIS_GANDENG').forEach(g => {
+    const cl = this.classify(g);
+    if (this.canBeat(cl, this.tableCombo, p)) candidates.push({ cards: g, combo: cl });
+  });
+}
+this.findCombos(p.hand, 'TRIS').forEach(g => {
+  const cl = this.classify(g);
+  if (this.canBeat(cl, this.tableCombo, p)) candidates.push({ cards: g, combo: cl });
+});
     // 4. Single / Joker
     p.hand.forEach(c => {
       const cl = this.classify([c]);
@@ -2782,6 +2989,12 @@ const JenderalGame = {
     </div>`;
   },
   render() {
+    // Simpan posisi scroll terakhir agar tidak lompat ke paling kiri setelah klik kartu
+    const prevTray = document.getElementById('jendHandTray');
+    if (prevTray) this._handScrollLeft = prevTray.scrollLeft;
+    const prevTbl = document.getElementById('jendTableAll');
+    const prevTblScroll = prevTbl ? prevTbl.scrollTop : 0;
+
     const meIdx = this.mySeat(), n = this.players.length;
     document.getElementById('arenaTurnInfo').textContent = this.phase === 'OPENING_TRIS'
       ? '🔥 Fase Tris Pembuka (Opsional)' : `➡️ Giliran: ${this.players[this.turn]?.name || ''}`;
@@ -2794,9 +3007,10 @@ const JenderalGame = {
     const historyHtml = this.tableHistory.length
       ? this.tableHistory.map((g, i) => {
           const isActiveTarget = (i === this.tableHistory.length - 1) && this.tableCombo !== null;
+          const lblType = g.type === 'TRIS_GANDENG' ? 'TRIS GANDENG' : g.type;
           return `
             <div class="drop-group ${isActiveTarget ? 'latest' : ''}">
-              <div class="drop-meta">${isActiveTarget ? '🔥 ' : ''}${g.player} • ${g.type}</div>
+              <div class="drop-meta">${isActiveTarget ? '🔥 ' : ''}${g.player} • ${lblType}</div>
               <div class="drop-cards">${g.cards.map(c => this.cardHtml(c, false, true)).join('')}</div>
             </div>`;
         }).join('')
@@ -2812,6 +3026,8 @@ const JenderalGame = {
       } else if (this.tableCombo.type === 'SINGLE') {
         const jkName = this.tableCombo.color === 'red' ? 'Joker Merah' : 'Joker Hitam';
         tableStatus = `🔥 Tunggal ${this.tableCombo.suit} (${owner}) → Lawan ${this.tableCombo.suit} lebih tinggi / ${jkName}`;
+      } else if (this.tableCombo.type === 'TRIS_GANDENG') {
+        tableStatus = `🔥 Tris Gandeng ${this.lbl(this.tableCombo.trisVal)} (${owner}) → Lawan Tris Gandeng lebih tinggi`;
       } else if (this.tableCombo.type === 'TANGGA') {
         tableStatus = `🔥 Tangga ${this.tableCombo.len} Kartu (${owner}) → Lawan ${this.tableCombo.len} kartu lebih tinggi`;
       } else if (this.tableCombo.type === 'JOKER') {
@@ -2830,6 +3046,11 @@ const JenderalGame = {
       : `<button class="btn3d emerald sm" onclick="JenderalGame.humanPlay()" ${waitingGuest||this.turn!==meIdx?'disabled':''}>🃏 Jatuhkan</button>
          <button class="btn3d rose sm" onclick="JenderalGame.humanPass()" ${waitingGuest||this.turn!==meIdx||!this.tableCombo?'disabled':''}>⏭️ Lewat</button>`;
 
+    const recMark = t => this._activeRecType === t ? '✓ ' : '🔍 ';
+    const tgBtn = State.roundNumber >= 2
+      ? `<button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS_GANDENG')">${recMark('TRIS_GANDENG')}Tris Gandeng</button>`
+      : '';
+
     const jokerWarn = me.ownsJoker ? ' • 🃏 Pemilik Joker (Jenderal Hangus)' : '';
     document.getElementById('gameWorkspace').innerHTML = `
       <div class="jend-arena">
@@ -2847,23 +3068,35 @@ const JenderalGame = {
           </div>
           <div class="table-all-cards" id="jendTableAll">${historyHtml}</div>
           <div class="jend-controls">
-            <button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS')">🔍 Tris</button>
-            <button class="btn3d purple sm" onclick="JenderalGame.identify('TANGGA')">🔍 Tangga</button>
-            <button class="btn3d gold sm" onclick="JenderalGame.identify('JENDERAL')">🔍 Jenderal</button>
+            <button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS')">${recMark('TRIS')}Tris</button>
+            ${tgBtn}
+            <button class="btn3d purple sm" onclick="JenderalGame.identify('TANGGA')">${recMark('TANGGA')}Tangga</button>
+            <button class="btn3d gold sm" onclick="JenderalGame.identify('JENDERAL')">${recMark('JENDERAL')}Jenderal</button>
             ${openingBtns}
           </div>
         </div>
         <div>
           <div class="flex-between" style="padding:0 6px;flex-wrap:wrap">
             <strong style="font-size:.82rem;color:${this.turn===meIdx?'#fde047':'#fff'}">✋ Tanganmu (${me.hand.length} kartu)${jokerWarn}</strong>
-            <span class="small-muted" style="color:#a7f3d0">${State.roundNumber>=2?'⚡ Ronde 2+: Jenderal vs Joker = Menang!':'Ronde 1: Jenderal vs Joker = Lanjut'}</span>
+            <span class="small-muted" style="color:#a7f3d0">${State.roundNumber>=2?'⚡ Ronde 2+: Tris Gandeng Aktif & Jenderal vs Joker = Menang!':'Ronde 1: Jenderal vs Joker = Lanjut'}</span>
           </div>
-          <div class="hand-tray">${me.hand.map(c => this.cardHtml(c, true, false)).join('')}</div>
+          <div class="hand-tray" id="jendHandTray" onscroll="JenderalGame._handScrollLeft=this.scrollLeft">${me.hand.map(c => this.cardHtml(c, true, false)).join('')}</div>
         </div>
       </div>`;
 
+    // Kembalikan posisi scroll tangan ke posisi terakhir (tidak balik ke kiri)
+    const newTray = document.getElementById('jendHandTray');
+    if (newTray) newTray.scrollLeft = this._handScrollLeft;
+
     const tbl = document.getElementById('jendTableAll');
-    if (tbl) tbl.scrollTop = tbl.scrollHeight;
+    if (tbl) {
+      if (this.tableHistory.length !== this._lastHistoryLen) {
+        tbl.scrollTop = tbl.scrollHeight;
+        this._lastHistoryLen = this.tableHistory.length;
+      } else {
+        tbl.scrollTop = prevTblScroll;
+      }
+    }
   },
   handleRemoteAction(p) {
     if (!p) return;
@@ -2935,6 +3168,7 @@ const App = {
         UI.renderProfile();
         this.syncAllToDB();
         Net.startNotifPolling();
+        Net.startChatPolling();
       }
       UI.setMode(navigator.onLine ? 'online' : 'offline');
       window.addEventListener('pagehide', () => {
@@ -3118,6 +3352,7 @@ const App = {
     State.activeGame = null;
     State.roundNumber = 1;
     State.lastWinnerIdx = 0;
+    UI.updateCommsVisibility();
     UI.showScreen('screenLobby');
     UI.renderProfile();
   },
