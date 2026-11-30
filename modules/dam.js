@@ -529,10 +529,18 @@ const DamGame = {
     const mNext = this.getAllMoves(this.board, this.turn);
     if (c2 === 0 || (this.turn === -1 && !mNext.length)) {
       this.over = true;
-      App.declareWinner('dam', 0, `🏆 ${this.playerName(1)} Menang Dam 5×5!`);
+      const rankings = [
+        { seat: 0, name: this.playerName(1), rank: 1, detail: `Sisa ${c1} bidak` },
+        { seat: 1, name: this.playerName(-1), rank: 2, detail: `Sisa ${c2} bidak` }
+      ];
+      App.declareWinner('dam', 0, `🏆 ${this.playerName(1)} Menang Dam 5×5!`, false, rankings);
     } else if (c1 === 0 || (this.turn === 1 && !mNext.length)) {
       this.over = true;
-      App.declareWinner('dam', 1, `🏆 ${this.playerName(-1)} Menang Dam 5×5!`);
+      const rankings = [
+        { seat: 1, name: this.playerName(-1), rank: 1, detail: `Sisa ${c2} bidak` },
+        { seat: 0, name: this.playerName(1), rank: 2, detail: `Sisa ${c1} bidak` }
+      ];
+      App.declareWinner('dam', 1, `🏆 ${this.playerName(-1)} Menang Dam 5×5!`, false, rankings);
     }
   },
   updateHud() {
