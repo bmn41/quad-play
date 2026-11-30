@@ -2111,6 +2111,7 @@ startGame(game, opts = {}) {
   resizeActiveCanvas() {
     GameModules.get(State.activeGame)?.draw?.();
   }
+};
 
 window.addEventListener('error', (e) => {
   if (!e || !e.message || e.message === 'Script error.') return;
