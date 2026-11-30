@@ -625,13 +625,21 @@ const SnakeGame = {
   },
 
   animatePath(pIdx, waypoints, onDone) {
+    cancelAnimationFrame(this._raf);
+    if (!Array.isArray(waypoints) || waypoints.length < 2) {
+      this.animating = false;
+      this.draw();
+      onDone?.();
+      return;
+    }
     this.animating = true;
     const stepMs = 155;
     let seg = 0;
     let segStart = performance.now();
     const run = (now) => {
       if (seg >= waypoints.length - 1) {
-        this._visXY[pIdx] = waypoints[waypoints.length - 1];
+        const last = waypoints[waypoints.length - 1];
+        this._visXY[pIdx] = (last && Array.isArray(last.xy)) ? last.xy.slice() : this.cellXY(this.players[pIdx]?.pos || 1, 760);
         this.animating = false;
         this.draw();
         onDone?.();
@@ -745,8 +753,10 @@ const SnakeGame = {
 
     // Gambar Pion 3D Tebal & Glossy (gaya keping papan 3D fisik)
     this.players.forEach((p, idx) => {
-      const xy = this._visXY[idx] || this.cellXY(p.pos, W);
-      const pal = this.PAWNS[p.palIdx ?? (idx % 4)];
+      const raw = this._visXY[idx];
+      const xy = (Array.isArray(raw) && Number.isFinite(raw[0]) && Number.isFinite(raw[1]))
+        ? raw : this.cellXY(p.pos, W);
+      const pal = this.PAWNS[(p.palIdx ?? idx) % this.PAWNS.length] || this.PAWNS[0];
       const ox = (idx % 2 === 0 ? -11 : 11);
       const oy = (idx < 2 ? -10 : 10);
       const px = xy[0] + ox, py = xy[1] + oy;
