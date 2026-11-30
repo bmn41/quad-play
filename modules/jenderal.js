@@ -674,7 +674,7 @@ const JenderalGame = {
   triggerAIIfNeeded() {
     if (this.over || this.online) return;
     if (!this.isFinished(this.turn) && this.players[this.turn]?.isAI) {
-      this._aiTimer = setTimeout(() => { if (!this.over) this.aiTurn(); }, 680);
+      this._aiTimer = setTimeout(() => { if (!this.over) this.aiTurn(); }, 1450);
     }
   },
   aiTurn() {
