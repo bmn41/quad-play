@@ -150,7 +150,19 @@ const LudoGame = {
     this.awaitingMove = false;
     if (p.tokens.every(t => t === 77)) {
       this.over = true; this.draw(); this.updateHud(); this.syncIfHost();
-      App.declareWinner('ludo', this.turn, `👑 ${p.name} Menang Ludo Hexa!`);
+      const sorted = this.players.map((pl, idx) => ({
+        seat: idx,
+        name: pl.name,
+        fin: pl.tokens.filter(t => t === 77).length,
+        prog: pl.tokens.reduce((s, t) => s + (t < 0 ? 0 : t + 1), 0)
+      })).sort((a, b) => (b.fin - a.fin) || (b.prog - a.prog) || (a.seat === this.turn ? -1 : 1));
+      const rankings = sorted.map((x, i) => ({
+        seat: x.seat,
+        name: x.name,
+        rank: i + 1,
+        detail: `${x.fin}/4 pion Finish`
+      }));
+      App.declareWinner('ludo', this.turn, `👑 ${p.name} Menang Ludo Hexa!`, false, rankings);
       return;
     }
     this.nextTurn(bonus);
