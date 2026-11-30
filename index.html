@@ -473,6 +473,19 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
   </div>
 </div>
 
+<!-- MODAL HASIL PERTANDINGAN & PERINGKAT (SEMUA GAME & SEMUA PLAYER) -->
+<div class="modal-bg" id="modalMatchResult">
+  <div class="modal-card" style="max-width:410px">
+    <div style="text-align:center;margin-bottom:12px">
+      <div id="resBigIcon" style="font-size:2.4rem;line-height:1.1">🏆</div>
+      <h2 id="resHeadline" style="margin:6px 0 4px;font-size:1.18rem">HASIL PERTANDINGAN</h2>
+      <div id="resSubMsg" class="small-muted" style="color:#e2e8f0"></div>
+    </div>
+    <div id="resRankList" style="margin-bottom:14px"></div>
+    <div id="resActions" style="display:flex;gap:8px"></div>
+  </div>
+</div>
+
 <!-- MODAL LEADERBOARD -->
 <div class="modal-bg" id="modalLeaderboard">
   <div class="modal-card">
@@ -634,20 +647,61 @@ const UI = {
     box.appendChild(el);
     setTimeout(() => el.remove(), 3000);
   },
-  showRoomChatBubble(nick, text) {
+  showRoomChatBubble(nick, text, isMe = false) {
     const box = document.getElementById('roomChatFloat');
     if (!box) return;
-    while (box.children.length >= 2) box.firstElementChild.remove();
+    while (box.children.length >= 3) box.firstElementChild.remove();
     const el = document.createElement('div');
-    el.className = 'rc-bubble';
+    el.className = 'rc-bubble' + (isMe ? ' me' : '');
     const safeNick = String(nick || 'Teman').replace(/</g, '&lt;');
     const safeText = String(text || '').replace(/</g, '&lt;');
-    el.innerHTML = `<span class="rc-nick">💬 ${safeNick}:</span>${safeText}`;
+    el.innerHTML = `<span class="rc-nick">💬 ${safeNick}${isMe ? ' (Kamu)' : ''}:</span>${safeText}`;
     box.appendChild(el);
     setTimeout(() => {
       el.style.opacity = '0';
       setTimeout(() => el.remove(), 250);
-    }, 4200);
+    }, 4500);
+  },
+  showMatchResult({ game, msg, rankings, mySeat, isOnline, isHost, nextRound }) {
+    const totalP = rankings.length || 2;
+    const myRow = rankings.find(r => r.seat === mySeat) || rankings[0];
+    const myRank = myRow ? myRow.rank : totalP;
+    const isWin = myRank === 1;
+    const isLast = myRank === totalP && totalP > 1;
+
+    document.getElementById('resBigIcon').textContent = isWin ? '🏆' : (myRank === 2 && totalP >= 3 ? '🥈' : (myRank === 3 && totalP >= 4 ? '🥉' : '😢'));
+    const hl = document.getElementById('resHeadline');
+    hl.textContent = isWin
+      ? `🎉 KAMU MENANG! (Peringkat #1)`
+      : `😢 KAMU KALAH • Peringkat #${myRank}${isLast ? ' (Kalah)' : ''}`;
+    hl.style.color = isWin ? '#fde047' : '#fda4af';
+    document.getElementById('resSubMsg').textContent = msg || '';
+
+    const medal = r => r === 1 ? '🥇' : (r === 2 ? '🥈' : (r === 3 ? '🥉' : `#${r}`));
+    document.getElementById('resRankList').innerHTML = rankings.map(r => {
+      const cls = ['res-rank-row', r.seat === mySeat ? 'is-me' : '', r.rank === 1 ? 'is-win' : '', r.rank === totalP ? 'is-lose' : ''].join(' ');
+      const statusTag = r.rank === 1 ? '🏆 MENANG' : (r.rank === totalP ? '❌ KALAH' : `Peringkat #${r.rank}`);
+      return `
+        <div class="${cls}">
+          <div>
+            <strong>${medal(r.rank)} ${r.name}${r.seat === mySeat ? ' (Kamu)' : ''}</strong>
+            ${r.detail ? `<div class="small-muted">${r.detail}</div>` : ''}
+          </div>
+          <span class="pill" style="min-height:26px;padding:3px 9px;font-size:.7rem;border-color:${r.rank===1?'#fbbf24':(r.rank===totalP?'#f43f5e':'var(--border)')};color:${r.rank===1?'#fde047':(r.rank===totalP?'#fda4af':'#e2e8f0')}">${statusTag}</span>
+        </div>`;
+    }).join('');
+
+    const actBox = document.getElementById('resActions');
+    if (!isOnline || isHost) {
+      actBox.innerHTML = `
+        <button type="button" class="btn3d dark" style="flex:1" onclick="UI.closeModal('modalMatchResult');App.exitToLobby()">⬅ Lobby</button>
+        <button type="button" class="btn3d emerald" style="flex:1.4" onclick="App.nextRoundFromModal()">➡️ Lanjut Ronde ${nextRound}</button>`;
+    } else {
+      actBox.innerHTML = `
+        <button type="button" class="btn3d dark" style="flex:1" onclick="UI.closeModal('modalMatchResult');App.exitToLobby()">⬅ Lobby</button>
+        <button type="button" class="btn3d primary" style="flex:1.4" onclick="UI.closeModal('modalMatchResult')">⏳ Tunggu Host (Ronde ${nextRound})</button>`;
+    }
+    this.openModal('modalMatchResult');
   },
   openModal(id) {
     const el = document.getElementById(id);
@@ -890,11 +944,11 @@ const UI = {
 const Net = {
   peer: null,
   conns: [],
-  mediaCalls: {},
+  voicePCs: {},
   remoteAudios: {},
   localStream: null,
-  silentStream: null,
   voiceOn: false,
+  seenVoiceSigIds: new Set(),
   chatTab: 'global', // 'global' | 'dm' | 'room'
   dmTarget: null,    // { userId, nickname }
   chatUsers: [],
@@ -912,16 +966,30 @@ const Net = {
   seenActionIds: new Set(),
   _pollBusy: false,
 
-  PEER_OPT: {
-    debug: 0,
-    config: {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' },
-        { urls: 'stun:stun2.l.google.com:19302' },
-        { urls: 'stun:stun.cloudflare.com:3478' }
-      ]
-    }
+  ICE_CONFIG: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      {
+        urls: 'turn:openrelay.metered.ca:80',
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:443',
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
+      },
+      {
+        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+        username: 'openrelayproject',
+        credential: 'openrelayproject'
+      }
+    ]
+  },
+  get PEER_OPT() {
+    return { debug: 0, config: this.ICE_CONFIG };
   },
 
   peerIdFor(code, userId) {
@@ -930,26 +998,9 @@ const Net = {
     return `qp-${c}-${u}`;
   },
 
-  getSilentStream() {
-    if (this.silentStream) return this.silentStream;
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
-      const dst = ctx.createMediaStreamDestination();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      osc.connect(gain);
-      gain.connect(dst);
-      osc.start();
-      this.silentStream = dst.stream;
-      return this.silentStream;
-    } catch (_) { return null; }
-  },
-
-  attachRemoteAudio(peerId, stream) {
+  attachRemoteAudio(remoteUid, stream) {
     if (!stream) return;
-    let el = this.remoteAudios[peerId];
+    let el = this.remoteAudios[remoteUid];
     if (!el) {
       el = document.createElement('audio');
       el.autoplay = true;
@@ -957,21 +1008,23 @@ const Net = {
       el.setAttribute('playsinline', '');
       el.style.display = 'none';
       document.body.appendChild(el);
-      this.remoteAudios[peerId] = el;
+      this.remoteAudios[remoteUid] = el;
     }
     el.muted = false;
     el.volume = 1.0;
     el.srcObject = stream;
-    const playNow = () => { el.play().catch(() => {}); };
-    playNow();
-    // Buka blokir autoplay Android/Chrome saat pengguna menyentuh layar
-    window.addEventListener('pointerdown', playNow, { once: true });
+    el.play().catch(() => {
+      UI.toast('🔊 Suara teman masuk — ketuk layar sekali agar audio aktif.');
+      window.addEventListener('pointerdown', () => { el.play().catch(() => {}); }, { once: true });
+    });
   },
 
   unlockAllAudios() {
     Object.values(this.remoteAudios).forEach(el => {
       try { el.muted = false; el.volume = 1.0; el.play().catch(() => {}); } catch (_) {}
     });
+    const baseAudio = document.getElementById('remoteAudio');
+    if (baseAudio) { try { baseAudio.play().catch(() => {}); } catch (_) {} }
   },
 
   initPeer(customId) {
@@ -979,7 +1032,7 @@ const Net = {
       if (typeof Peer === 'undefined') { resolve(null); return; }
       let done = false;
       const finish = (val) => { if (!done) { done = true; resolve(val); } };
-      setTimeout(() => finish(null), 2500);
+      setTimeout(() => finish(null), 2000);
       try {
         if (this.peer && !this.peer.destroyed && (!customId || this.peer.id === customId)) {
           if (this.peer.open) { finish(this.peer.id); return; }
@@ -989,20 +1042,6 @@ const Net = {
         p.on('open', id => { this.peer = p; finish(id); });
         p.on('error', () => finish(null));
         p.on('connection', conn => this.bindConn(conn));
-        p.on('call', call => {
-          const replyStream = this.localStream || this.getSilentStream();
-          try {
-            call.answer(replyStream || undefined);
-          } catch (_) {
-            try { call.answer(); } catch (__) {}
-          }
-          this.mediaCalls[call.peer] = call;
-          call.on('stream', remote => {
-            this.attachRemoteAudio(call.peer, remote);
-            UI.toast('🔊 Suara teman terhubung!');
-          });
-          call.on('close', () => { delete this.mediaCalls[call.peer]; });
-        });
       } catch (_) { finish(null); }
     });
   },
@@ -1021,8 +1060,6 @@ const Net = {
       } else if (State.user) {
         conn.send({ type: 'JOIN_INFO', user: State.user });
       }
-      // Jika Voice sedang ON, langsung hubungi teman yang baru terkoneksi
-      if (this.voiceOn && this.localStream) this.callPeerVoice(conn.peer);
     });
     conn.on('data', msg => {
       if (!msg || !msg.type) return;
@@ -1031,12 +1068,11 @@ const Net = {
         if (!msg.channel || msg.channel === this.currentChatChannel()) {
           this.appendChatMsg(msg.senderNick, msg.text, false);
         } else if (State.roomCode && State.activeGame && msg.channel === ('ROOM_' + State.roomCode)) {
-          UI.showRoomChatBubble(msg.senderNick, msg.text);
+          UI.showRoomChatBubble(msg.senderNick, msg.text, false);
         }
-      }
-      else if (msg.type === 'ROOM_CLOSED') this.onRoomClosedByHost();
-      else if (msg.type === 'VOICE_PING' && this.voiceOn && this.localStream && msg.peerId) {
-        this.callPeerVoice(msg.peerId);
+      } else if (msg.type === 'ROOM_CLOSED') this.onRoomClosedByHost();
+      else if (msg.type === 'VOICE_SIG') {
+        this.handleVoiceSignal(msg);
       } else if (msg.type === 'JOIN_INFO' && State.isHost) {
         if (!State.roomPlayers.find(p => p.id === msg.user.userId)) {
           State.roomPlayers.push({ id: msg.user.userId, nick: msg.user.nickname });
@@ -1059,17 +1095,113 @@ const Net = {
     conn.on('error', () => { this.conns = this.conns.filter(c => c !== conn); });
   },
 
-  callPeerVoice(targetPeerId) {
-    if (!this.peer || !this.peer.open || !this.localStream || !targetPeerId || targetPeerId === this.peer.id) return;
-    try {
-      if (this.mediaCalls[targetPeerId]) {
-        try { this.mediaCalls[targetPeerId].close(); } catch (_) {}
+  /* --- NATIVE WEBRTC VOICE ENGINE (STUN + TURN + SERVER SIGNALING CEPAT) --- */
+  waitIceComplete(pc, maxMs = 750) {
+    return new Promise(resolve => {
+      if (pc.iceGatheringState === 'complete') return resolve();
+      let done = false;
+      const fin = () => { if (!done) { done = true; resolve(); } };
+      const tm = setTimeout(fin, maxMs);
+      pc.onicegatheringstatechange = () => {
+        if (pc.iceGatheringState === 'complete') { clearTimeout(tm); fin(); }
+      };
+      pc.onicecandidate = e => {
+        if (!e.candidate) { clearTimeout(tm); fin(); }
+      };
+    });
+  },
+
+  sendVoiceSig(toUserId, signal) {
+    if (!State.roomCode || !State.user || !toUserId) return;
+    const sigId = 'V-' + State.user.userId + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+    const pkt = {
+      type: 'VOICE_SIG',
+      sigId,
+      fromUserId: State.user.userId,
+      fromNick: State.user.nickname,
+      toUserId,
+      signal
+    };
+    const targetPeer = this.peerIdFor(State.roomCode, toUserId);
+    const dc = this.conns.find(c => c.peer === targetPeer && c.open);
+    if (dc) { try { dc.send(pkt); } catch (_) {} }
+    API.call('voiceSignal', {
+      roomCode: State.roomCode,
+      sigId,
+      fromUserId: State.user.userId,
+      fromNick: State.user.nickname,
+      toUserId,
+      signal
+    });
+  },
+
+  createVoicePC(remoteUid, remoteNick) {
+    if (this.voicePCs[remoteUid]) {
+      try { this.voicePCs[remoteUid].close(); } catch (_) {}
+    }
+    const pc = new RTCPeerConnection(this.ICE_CONFIG);
+    this.voicePCs[remoteUid] = pc;
+    pc.ontrack = e => {
+      const stream = (e.streams && e.streams[0]) ? e.streams[0] : new MediaStream([e.track]);
+      this.attachRemoteAudio(remoteUid, stream);
+      UI.toast(`🔊 Suara ${remoteNick || 'teman'} terhubung!`);
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        if (this.voicePCs[remoteUid] === pc) delete this.voicePCs[remoteUid];
       }
-      const call = this.peer.call(targetPeerId, this.localStream);
-      if (!call) return;
-      this.mediaCalls[targetPeerId] = call;
-      call.on('stream', remote => this.attachRemoteAudio(targetPeerId, remote));
-      call.on('close', () => { delete this.mediaCalls[targetPeerId]; });
+    };
+    return pc;
+  },
+
+  async startVoiceCallTo(remoteUid, remoteNick) {
+    if (!this.voiceOn || !this.localStream || !remoteUid || remoteUid === State.user?.userId) return;
+    try {
+      const pc = this.createVoicePC(remoteUid, remoteNick);
+      this.localStream.getAudioTracks().forEach(t => pc.addTrack(t, this.localStream));
+      const offer = await pc.createOffer({ offerToReceiveAudio: true });
+      await pc.setLocalDescription(offer);
+      await this.waitIceComplete(pc, 750);
+      this.sendVoiceSig(remoteUid, { kind: 'offer', sdp: pc.localDescription.sdp });
+    } catch (_) {}
+  },
+
+  async handleVoiceSignal(item) {
+    if (!item || !item.signal || !State.roomCode || !State.user) return;
+    if (item.toUserId && item.toUserId !== State.user.userId) return;
+    const sid = item.sigId;
+    if (sid) {
+      if (this.seenVoiceSigIds.has(sid)) return;
+      this.seenVoiceSigIds.add(sid);
+      if (this.seenVoiceSigIds.size > 120) this.seenVoiceSigIds.clear();
+    }
+    const fromUid = item.fromUserId;
+    const fromNick = item.fromNick || 'Teman';
+    const sig = item.signal;
+
+    if (sig.kind === 'bye') {
+      if (this.voicePCs[fromUid]) { try { this.voicePCs[fromUid].close(); } catch (_) {} delete this.voicePCs[fromUid]; }
+      if (this.remoteAudios[fromUid]) { try { this.remoteAudios[fromUid].srcObject = null; this.remoteAudios[fromUid].remove(); } catch (_) {} delete this.remoteAudios[fromUid]; }
+      return;
+    }
+
+    try {
+      if (sig.kind === 'offer') {
+        const pc = this.createVoicePC(fromUid, fromNick);
+        if (this.voiceOn && this.localStream) {
+          this.localStream.getAudioTracks().forEach(t => pc.addTrack(t, this.localStream));
+        }
+        await pc.setRemoteDescription({ type: 'offer', sdp: sig.sdp });
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await this.waitIceComplete(pc, 700);
+        this.sendVoiceSig(fromUid, { kind: 'answer', sdp: pc.localDescription.sdp });
+      } else if (sig.kind === 'answer') {
+        const pc = this.voicePCs[fromUid];
+        if (pc && pc.signalingState === 'have-local-offer') {
+          await pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp });
+        }
+      }
     } catch (_) {}
   },
 
@@ -1077,25 +1209,29 @@ const Net = {
     clearInterval(this.p2pTimer);
     const ensure = async () => {
       if (!State.roomCode || !State.user || State.mode !== 'online' || !navigator.onLine) return;
+      const others = (State.roomPlayers || []).filter(p => p.id && p.id !== State.user.userId);
+      // Hubungkan Voice otomatis jika ada teman baru masuk saat Voice ON
+      if (this.voiceOn && this.localStream) {
+        for (const op of others) {
+          const pc = this.voicePCs[op.id];
+          if (!pc || pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+            this.startVoiceCallTo(op.id, op.nick);
+          }
+        }
+      }
       const myPeerId = this.peerIdFor(State.roomCode, State.user.userId);
       if (!this.peer || this.peer.destroyed || !this.peer.open) {
         await this.initPeer(myPeerId);
       }
       if (!this.peer || !this.peer.open) return;
-      // Sambungkan ke semua pemain lain di Room yang belum terhubung DataChannel-nya
-      const targets = (State.roomPlayers || [])
-        .filter(p => p.id && p.id !== State.user.userId)
-        .map(p => this.peerIdFor(State.roomCode, p.id));
-      for (const tid of targets) {
+      for (const op of others) {
+        const tid = this.peerIdFor(State.roomCode, op.id);
         const already = this.conns.some(c => c.peer === tid && c.open);
         if (!already && (!State.isHost || tid > myPeerId)) {
           try {
             const conn = this.peer.connect(tid, { reliable: true });
             this.bindConn(conn);
           } catch (_) {}
-        }
-        if (this.voiceOn && this.localStream && !this.mediaCalls[tid]) {
-          this.callPeerVoice(tid);
         }
       }
     };
@@ -1177,6 +1313,9 @@ const Net = {
               }
               if (State.roomCode && !State.isHost && res.state) {
                 this.processIncomingState(res.stateVer, res.state);
+              }
+              if (State.roomCode && Array.isArray(res.voiceSignals) && res.voiceSignals.length) {
+                res.voiceSignals.forEach(vs => this.handleVoiceSignal(vs));
               }
               if (!this.activeNotif && Array.isArray(res.notifications) && res.notifications.length) {
                 const fresh = res.notifications.find(n => !this.handledNotifIds.has(n.id));
@@ -1356,8 +1495,8 @@ const Net = {
 
   cleanupMedia() {
     clearInterval(this.p2pTimer);
-    Object.values(this.mediaCalls).forEach(c => { try { c.close(); } catch (_) {} });
-    this.mediaCalls = {};
+    Object.values(this.voicePCs).forEach(pc => { try { pc.close(); } catch (_) {} });
+    this.voicePCs = {};
     Object.values(this.remoteAudios).forEach(el => { try { el.srcObject = null; el.remove(); } catch (_) {} });
     this.remoteAudios = {};
     this.conns.forEach(c => { try { c.close(); } catch (_) {} });
@@ -1365,13 +1504,19 @@ const Net = {
   },
 
   stopVoice(silent = false) {
+    const wasOn = this.voiceOn;
     this.voiceOn = false;
     this.localStream?.getTracks().forEach(t => t.stop());
     this.localStream = null;
-    Object.values(this.mediaCalls).forEach(c => { try { c.close(); } catch (_) {} });
-    this.mediaCalls = {};
+    if (wasOn && State.roomCode) {
+      (State.roomPlayers || [])
+        .filter(p => p.id && p.id !== State.user?.userId)
+        .forEach(p => this.sendVoiceSig(p.id, { kind: 'bye' }));
+    }
+    Object.values(this.voicePCs).forEach(pc => { try { pc.close(); } catch (_) {} });
+    this.voicePCs = {};
     const btn = document.getElementById('btnVoiceToggle');
-    if (btn) { btn.textContent = '🎙️ Voice Off'; btn.className = 'btn3d rose sm'; }
+    if (btn) { btn.disabled = false; btn.textContent = '🎙️ Voice Off'; btn.className = 'btn3d rose sm'; }
     if (!silent) UI.toast('Mikrofon dimatikan.');
   },
 
@@ -1429,30 +1574,33 @@ const Net = {
       return UI.toast('⚠️ Voice Chat hanya aktif saat berada di dalam Room bersama teman.');
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      return UI.toast('⚠️ Perangkat/WebView belum mendukung akses mikrofon.');
+      return UI.toast('⚠️ Browser/WebView ini belum mendukung mikrofon.');
     }
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Aktifkan...'; }
     try {
       this.localStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
       this.voiceOn = true;
-      btn.textContent = '🔊 Voice ON'; btn.className = 'btn3d emerald sm';
+      if (btn) { btn.disabled = false; btn.textContent = '🔊 Voice ON'; btn.className = 'btn3d emerald sm'; }
 
-      const myPeerId = this.peerIdFor(State.roomCode, State.user.userId);
-      if (!this.peer || this.peer.destroyed || !this.peer.open) {
-        await this.initPeer(myPeerId);
+      const others = (State.roomPlayers || []).filter(p => p.id && p.id !== State.user?.userId);
+      if (others.length) {
+        UI.toast('🎙️ Voice ON! Menghubungkan suara ke teman satu Room...');
+        others.forEach(op => this.startVoiceCallTo(op.id, op.nick));
+      } else {
+        UI.toast('🎙️ Voice ON! Suara otomatis terhubung begitu teman masuk Room.');
       }
-      // Hanya menghubungi teman yang berada di dalam Room yang sama
-      const targets = (State.roomPlayers || [])
-        .filter(p => p.id && p.id !== State.user.userId)
-        .map(p => this.peerIdFor(State.roomCode, p.id));
-      targets.forEach(tid => this.callPeerVoice(tid));
-      this.broadcast({ type: 'VOICE_PING', peerId: myPeerId });
-      UI.toast(targets.length
-        ? '🎙️ Voice Chat Room Aktif! Menghubungkan suara ke teman satu Room...'
-        : '🎙️ Voice Chat Room Aktif! Suara terhubung otomatis saat teman masuk Room.');
     } catch (e) {
-      UI.toast('⚠️ Izin mikrofon ditolak! Izinkan mikrofon di pengaturan HP.');
+      if (btn) { btn.disabled = false; btn.textContent = '🎙️ Voice Off'; btn.className = 'btn3d rose sm'; }
+      const errName = e?.name || '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        UI.toast('⚠️ Izin mikrofon ditolak! Izinkan akses Mikrofon di pengaturan aplikasi HP.');
+      } else if (errName === 'NotFoundError') {
+        UI.toast('⚠️ Mikrofon tidak ditemukan pada perangkat ini.');
+      } else {
+        UI.toast('⚠️ Gagal mengaktifkan mikrofon: ' + (e?.message || 'coba ketuk lagi.'));
+      }
     }
   },
 
@@ -1529,7 +1677,7 @@ const Net = {
     if (d && !d.classList.contains('open')) d.classList.add('open');
     this.setChatTab('dm');
   },
-  appendChatMsg(nick, text, isMe) {
+  appendChatMsg(nick, text, isMe, showBubble = true) {
     const box = document.getElementById('chatMsgs');
     if (!box) return;
     const div = document.createElement('div');
@@ -1542,9 +1690,10 @@ const Net = {
       State.unreadChat++;
       const badge = document.getElementById('chatUnread');
       badge.textContent = State.unreadChat; badge.style.display = 'inline';
-      if (State.roomCode && State.activeGame && this.chatTab === 'room') {
-        UI.showRoomChatBubble(nick, text);
-      }
+    }
+    // Tampilkan gelembung chat di atas layar game untuk SEMUA pemain di Room (termasuk pengirim)
+    if (showBubble && State.roomCode && State.activeGame && this.chatTab === 'room') {
+      UI.showRoomChatBubble(nick, text, isMe);
     }
   },
   sendChatInput() {
@@ -1560,8 +1709,7 @@ const Net = {
       return;
     }
     const nick = State.user?.nickname || 'Player';
-    this.appendChatMsg(nick, text, true);
-    // Hanya broadcast P2P ke teman satu Room jika berada di tab Chat Room
+    this.appendChatMsg(nick, text, true, true);
     if (this.chatTab === 'room' && State.roomCode) {
       this.broadcast({ type: 'CHAT', channel: ch, senderNick: nick, text });
     }
@@ -1859,24 +2007,35 @@ startGame(game, opts = {}) {
     UI.showScreen('screenLobby');
     UI.renderProfile();
   },
-  async declareWinner(game, winnerSeatIdx, msg, fromRemote = false) {
+  async declareWinner(game, winnerSeatIdx, msg, fromRemote = false, rankings = null) {
     SFX.win();
     UI.toast(msg);
     State.lastWinnerIdx = winnerSeatIdx;
     const mySeat = this.lastOpts.online ? State.seatIndex : 0;
     const finishedRound = State.roundNumber;
+
+    const finalRanks = Array.isArray(rankings) && rankings.length
+      ? rankings
+      : [
+          { seat: winnerSeatIdx, name: winnerSeatIdx === mySeat ? (State.user?.nickname || 'Kamu') : 'Pemenang', rank: 1, detail: '' },
+          { seat: winnerSeatIdx === 0 ? 1 : 0, name: winnerSeatIdx === mySeat ? 'Lawan' : (State.user?.nickname || 'Kamu'), rank: 2, detail: '' }
+        ];
+
     if (this.lastOpts.online && State.isHost && !fromRemote) {
       const snap = this.getOnlineSnapshot();
       if (snap) {
-        snap._win = { game, winnerSeatIdx, msg, round: finishedRound };
+        snap._win = { game, winnerSeatIdx, msg, round: finishedRound, rankings: finalRanks };
         snap._round = finishedRound;
         Net.broadcast({ type: 'STATE', payload: snap });
       }
     }
+
+    const myRow = finalRanks.find(r => r.seat === mySeat);
+    const isWin = myRow ? (myRow.rank === 1) : (winnerSeatIdx === mySeat);
+
     if (State.user) {
       State.user.wins = State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 };
       State.user.losses = State.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 };
-      const isWin = winnerSeatIdx === mySeat;
       if (isWin) {
         State.user.wins[game] = (State.user.wins[game] || 0) + 1;
         State.user.wins.total = (State.user.wins.total || 0) + 1;
@@ -1892,14 +2051,22 @@ startGame(game, opts = {}) {
       }
       UI.renderProfile();
     }
-    if (!fromRemote) {
-      State.roundNumber++;
-      setTimeout(() => {
-        if (State.activeGame === game && confirm(`${msg}\n\nLanjut ke Ronde ${State.roundNumber} sekarang?`)) {
-          this.startGame(game, this.lastOpts);
-        }
-      }, 900);
-    }
+
+    const nextRound = finishedRound + 1;
+    if (!fromRemote) State.roundNumber = nextRound;
+    UI.showMatchResult({
+      game,
+      msg,
+      rankings: finalRanks,
+      mySeat,
+      isOnline: !!this.lastOpts.online,
+      isHost: State.isHost,
+      nextRound
+    });
+  },
+  nextRoundFromModal() {
+    UI.closeModal('modalMatchResult');
+    if (State.activeGame) this.startGame(State.activeGame, this.lastOpts);
   },
   syncOnlinePlayerNames() {
     const mod = GameModules.get(State.activeGame);
@@ -1929,13 +2096,15 @@ startGame(game, opts = {}) {
       State.roundNumber = s._round;
       const rb = document.getElementById('arenaRoundBadge');
       if (rb) rb.textContent = `Ronde ${State.roundNumber}`;
+      // Host sudah memulai ronde baru -> tutup otomatis modal hasil ronde sebelumnya di layar tamu
+      UI.closeModal('modalMatchResult');
     }
     GameModules.get(State.activeGame)?.applySnapshot?.(s);
     if (s._win && !State.isHost) {
       const k = `${State.roomCode}-${s._win.game}-${s._win.round}`;
       if (this._lastRemoteWinKey !== k) {
         this._lastRemoteWinKey = k;
-        this.declareWinner(s._win.game, s._win.winnerSeatIdx, s._win.msg, true);
+        this.declareWinner(s._win.game, s._win.winnerSeatIdx, s._win.msg, true, s._win.rankings || null);
       }
     }
   },
@@ -1950,9 +2119,9 @@ window.addEventListener('error', (e) => {
 document.addEventListener('DOMContentLoaded', () => App.init());
 </script>
 <!-- MODUL GAME QUADPLAY -->
-<script src="./modules/dam.js?v=1"></script>
-<script src="./modules/ular.js?v=1"></script>
-<script src="./modules/ludo.js?v=1"></script>
-<script src="./modules/jenderal.js?v=1"></script>
+<script src="./modules/dam.js?v=2"></script>
+<script src="./modules/ular.js?v=2"></script>
+<script src="./modules/ludo.js?v=2"></script>
+<script src="./modules/jenderal.js?v=2"></script>
 </body>
 </html>
