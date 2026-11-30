@@ -82,7 +82,7 @@ const UnoGame = {
       .uno-discard-stack .ucard{position:absolute;margin:0!important;cursor:default}
       .uno-discard-stack .ucard.prev2{transform:rotate(-13deg) translate(-7px,4px) scale(.94);opacity:.72}
       .uno-discard-stack .ucard.prev1{transform:rotate(9deg) translate(6px,2px) scale(.97);opacity:.86}
-      .uno-discard-stack .ucard.top{transform:rotate(-2deg) scale(1.03);z-index:5;animation:unoDropIn .22s cubic-bezier(.22,1,.36,1)}
+      .uno-discard-stack .ucard.top{transform:rotate(-2deg) scale(1.03);z-index:5;animation:unoDropIn .38s cubic-bezier(.22,1,.36,1)}
 
       /* HD 3D UNO CARD */
       .ucard{width:76px;height:112px;border-radius:14px;border:3px solid #ffffff;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;cursor:pointer;margin-left:-16px;box-shadow:0 6px 0 rgba(0,0,0,.45),-3px 6px 14px rgba(0,0,0,.55),inset 0 2px 3px rgba(255,255,255,.45);transition:transform .16s cubic-bezier(.22,1,.36,1),box-shadow .16s,filter .16s}
@@ -422,14 +422,14 @@ const UnoGame = {
         if (!this.over && State.activeGame === 'uno' && this.turn === seat && this.drewThisTurn) {
           this.execPass(seat);
         }
-      }, 650);
+      }, 1250);
     } else if (!this.online && p.isAI) {
       this._aiTimer = setTimeout(() => {
         if (!this.over && State.activeGame === 'uno' && this.turn === seat) {
           const col = c.color === 'wild' ? this.aiBestColor(p.hand) : c.color;
           this.execPlay(seat, c.id, col);
         }
-      }, 550);
+      }, 1150);
     } else if (seat === this.mySeat()) {
       UI.toast('✨ Kartu cocok! Mainkan kartu menyala atau klik Lewat.');
     }
@@ -589,7 +589,7 @@ const UnoGame = {
     if (cur && cur.isAI) {
       this._aiTimer = setTimeout(() => {
         if (!this.over && State.activeGame === 'uno') this.aiTurn();
-      }, 720);
+      }, 1450);
     }
   },
 
