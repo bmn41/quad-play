@@ -68,7 +68,7 @@ const LudoGame = {
     st.textContent = `
       .ludo-dice-bar{display:flex;align-items:center;justify-content:center;gap:12px;padding:2px 0}
       .ldice-cube{width:52px;height:52px;border-radius:14px;background:linear-gradient(145deg,#ffffff 0%,#f1f5f9 55%,#cbd5e1 100%);border:2.5px solid #d97706;box-shadow:0 6px 0 #92400e,0 10px 20px rgba(0,0,0,.5),inset 0 2px 3px #fff;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:6px;gap:2px;flex-shrink:0}
-      .ldice-cube.tumble{animation:ludoDiceSpin .2s linear infinite}
+      .ldice-cube.tumble{animation:ludoDiceSpin .34s linear infinite}
       .ldice-pip{width:9px;height:9px;border-radius:50%;margin:auto;background:radial-gradient(circle at 30% 30%,#334155,#0f172a);opacity:0}
       .ldice-pip.on{opacity:1}
       .ldice-pip.red{background:radial-gradient(circle at 30% 30%,#ef4444,#991b1b)}
@@ -158,7 +158,7 @@ const LudoGame = {
     this.updateHud();
 
     if (!this.online && this.players[this.turn]?.isAI) {
-      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 700);
+      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 1250);
     }
   },
 
@@ -754,28 +754,31 @@ const LudoGame = {
     this._rollIv = setInterval(() => {
       const box = document.getElementById('ludoDiceBox');
       if (box) box.innerHTML = this.diceHtml(1 + Math.floor(Math.random() * 6), true);
-      if (++ticks >= 6) {
+      if (++ticks >= 10) {
         clearInterval(this._rollIv);
-        this.rolling = false;
         this.dice = val;
         if (box) box.innerHTML = this.diceHtml(val, false);
-        const p = this.players[this.turn];
-        const valids = this.validTokens(p, this.dice);
-        if (!valids.length) {
-          UI.toast(`${p.name} dapat ${this.dice} (tidak ada pion bisa jalan).`);
-          this.nextTurn(false);
-          return;
-        }
-        this.awaitingMove = true;
-        this.draw();
-        this.syncIfHost();
-        if (!this.online && p.isAI) {
-          this._aiTimer = setTimeout(() => { if (!this.over) this.aiChoose(valids); }, 420);
-        } else if (valids.length === 1) {
-          this._aiTimer = setTimeout(() => { if (!this.over && this.awaitingMove) this.execMove(valids[0]); }, 280);
-        }
+        this._aiTimer = setTimeout(() => {
+          this.rolling = false;
+          if (this.over) return;
+          const p = this.players[this.turn];
+          const valids = this.validTokens(p, this.dice);
+          if (!valids.length) {
+            UI.toast(`${p.name} dapat ${this.dice} (tidak ada pion bisa jalan).`);
+            this.nextTurn(false);
+            return;
+          }
+          this.awaitingMove = true;
+          this.draw();
+          this.syncIfHost();
+          if (!this.online && p.isAI) {
+            this._aiTimer = setTimeout(() => { if (!this.over) this.aiChoose(valids); }, 950);
+          } else if (valids.length === 1) {
+            this._aiTimer = setTimeout(() => { if (!this.over && this.awaitingMove) this.execMove(valids[0]); }, 550);
+          }
+        }, 380);
       }
-    }, 60);
+    }, 105);
   },
 
   computeRenderedPositions(W) {
@@ -874,7 +877,7 @@ const LudoGame = {
     if (pts.length < 2) { onDone(); return; }
 
     this.animating = true;
-    const stepMs = fromStep === -1 ? 220 : 110;
+    const stepMs = fromStep === -1 ? 420 : 250;
     let seg = 0, t0 = performance.now();
     const run = (now) => {
       if (seg >= pts.length - 1) {
@@ -960,7 +963,7 @@ const LudoGame = {
     if (!bonus) this.turn = (this.turn + 1) % this.players.length;
     this.draw(); this.updateHud(); this.syncIfHost();
     if (!this.over && !this.online && this.players[this.turn].isAI) {
-      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 520);
+      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 1250);
     }
   },
 
