@@ -776,7 +776,7 @@ const SFX = (() => {
     click: () => play(520, 0.06, 'triangle', 0.09),
     move: () => play(340, 0.08, 'sine', 0.11),
     capture: () => { play(220, 0.12, 'sawtooth', 0.13); setTimeout(() => play(460, 0.14, 'triangle', 0.12), 70); },
-    dice: () => { for (let i = 0; i < 4; i++) setTimeout(() => play(260 + Math.random() * 400, 0.04, 'square', 0.06), i * 55); },
+    dice: () => { for (let i = 0; i < 7; i++) setTimeout(() => play(260 + Math.random() * 380, 0.05, 'square', 0.06), i * 125); },
     card: () => play(680, 0.07, 'triangle', 0.1),
     win: () => [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => play(f, 0.18, 'triangle', 0.14), i * 110)),
     err: () => play(160, 0.16, 'sawtooth', 0.12)
@@ -2327,9 +2327,9 @@ document.addEventListener('DOMContentLoaded', () => App.init());
 </script>
 <!-- MODUL GAME QUADPLAY -->
 <script src="./modules/dam.js?v=3"></script>
-<script src="./modules/ular.js?v=4"></script>
-<script src="./modules/ludo.js?v=3"></script>
-<script src="./modules/jenderal.js?v=2"></script>
-<script src="./modules/uno.js?v=1"></script>
+<script src="./modules/ular.js?v=5"></script>
+<script src="./modules/ludo.js?v=4"></script>
+<script src="./modules/jenderal.js?v=3"></script>
+<script src="./modules/uno.js?v=2"></script>
 </body>
 </html>
