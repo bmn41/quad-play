@@ -546,7 +546,6 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
       <div style="display:flex;gap:6px">
         <button class="btn3d emerald sm" id="btnRoomInvite" style="display:none" onclick="UI.openOnlineHub()">🤝 Undang</button>
         <button class="btn3d purple sm" id="btnRoomShare" style="display:none" onclick="Net.copyRoomCode()">📋 Kode</button>
-        <button class="btn3d primary sm" onclick="App.restartCurrentGame()">🔄 Ulang</button>
       </div>
     </div>
     <div id="roomChatFloat" class="room-chat-float"></div>
@@ -2201,9 +2200,6 @@ startGame(game, opts = {}) {
       const snap = this.getOnlineSnapshot();
       if (snap) Net.broadcast({ type: 'STATE', payload: snap });
     }
-  },
-  restartCurrentGame() {
-    this.startGame(State.activeGame, this.lastOpts);
   },
   exitToLobby(skipClose = false) {
     GameModules.get(State.activeGame)?.destroy?.();
