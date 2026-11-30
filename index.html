@@ -163,6 +163,12 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
 .room-chat-float{position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:65;display:flex;flex-direction:column;align-items:center;gap:5px;width:min(92%,380px);pointer-events:none}
 .rc-bubble{background:rgba(15,23,42,.92);border:1.5px solid rgba(56,189,248,.75);color:#f8fafc;padding:6px 12px;border-radius:999px;font-size:.78rem;font-weight:700;max-width:100%;word-break:break-word;box-shadow:0 8px 20px rgba(0,0,0,.55);animation:fadeIn .18s ease;transition:opacity .25s ease}
 .rc-bubble .rc-nick{color:#fde047;font-weight:800;margin-right:4px}
+.rc-bubble.me{background:rgba(2,132,199,.92);border-color:#fde047}
+.rc-bubble.me .rc-nick{color:#fef08a}
+.res-rank-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-radius:12px;background:rgba(15,23,42,.82);border:1px solid var(--border);margin-bottom:6px;font-size:.82rem}
+.res-rank-row.is-me{border-color:#38bdf8;background:rgba(30,58,138,.55)}
+.res-rank-row.is-win{border-color:#fbbf24;box-shadow:0 0 12px rgba(251,191,36,.25)}
+.res-rank-row.is-lose{border-color:rgba(244,63,94,.45)}
 </style>
 </head>
 <body>
