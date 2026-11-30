@@ -736,6 +736,7 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
       <summary style="cursor:pointer;font-size:.78rem;font-weight:800;color:#38bdf8">📊 Info Sistem Poin &amp; Winrate Peringkat</summary>
       <div class="small-muted" style="margin-top:6px;line-height:1.5">
         <div><b>Rumus Poin:</b> (Menang × 25) − (Kalah × 8) + Bonus Winrate (maks +500 PTS)</div>
+        <div style="color:#6ee7b7;margin-top:3px"><b>⚡ Aturan Ranked:</b> Poin, Rank &amp; Winrate hanya dihitung saat bermain Online melawan pemain asli (bukan AI).</div>
         <div style="margin-top:4px">
           🥉 <b>Bronze:</b> 0+ PTS &nbsp;|&nbsp;
           🥈 <b>Silver:</b> 150+ PTS<br>
@@ -890,7 +891,7 @@ const UI = {
       setTimeout(() => el.remove(), 250);
     }, 4500);
   },
-  showMatchResult({ game, msg, rankings, mySeat, isOnline, isHost, nextRound }) {
+  showMatchResult({ game, msg, rankings, mySeat, isOnline, isHost, isRanked, nextRound }) {
     const totalP = rankings.length || 2;
     const myRow = rankings.find(r => r.seat === mySeat) || rankings[0];
     const myRank = myRow ? myRow.rank : totalP;
@@ -903,7 +904,10 @@ const UI = {
       ? `🎉 KAMU MENANG! (Peringkat #1)`
       : `😢 KAMU KALAH • Peringkat #${myRank}${isLast ? ' (Kalah)' : ''}`;
     hl.style.color = isWin ? '#fde047' : '#fda4af';
-    document.getElementById('resSubMsg').textContent = msg || '';
+    const modeNote = isRanked
+      ? '🏆 Mode Ranked (Player vs Player) — Poin & Winrate diperbarui'
+      : '🤖 Mode Latihan VS AI — Rank & Winrate hanya dihitung saat melawan pemain asli';
+    document.getElementById('resSubMsg').innerHTML = `${String(msg || '').replace(/</g, '&lt;')}<div style="margin-top:4px;font-size:.72rem;color:${isRanked ? '#6ee7b7' : '#fbbf24'}">${modeNote}</div>`;
 
     const medal = r => r === 1 ? '🥇' : (r === 2 ? '🥈' : (r === 3 ? '🥉' : `#${r}`));
     document.getElementById('resRankList').innerHTML = rankings.map(r => {
@@ -2238,10 +2242,12 @@ startGame(game, opts = {}) {
 
     const myRow = finalRanks.find(r => r.seat === mySeat);
     const isWin = myRow ? (myRow.rank === 1) : (winnerSeatIdx === mySeat);
+    // Rank, Poin & Winrate HANYA naik/turun jika melawan pemain asli di Room Online (≥ 2 player)
+    const isRankedPvP = Boolean(this.lastOpts.online && State.roomCode && State.roomPlayers.length >= 2);
 
-    if (State.user) {
-      State.user.wins = State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 };
-      State.user.losses = State.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 };
+    if (State.user && isRankedPvP) {
+      State.user.wins = State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, total: 0 };
+      State.user.losses = State.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, total: 0 };
       if (isWin) {
         State.user.wins[game] = (State.user.wins[game] || 0) + 1;
         State.user.wins.total = (State.user.wins.total || 0) + 1;
@@ -2267,6 +2273,7 @@ startGame(game, opts = {}) {
       mySeat,
       isOnline: !!this.lastOpts.online,
       isHost: State.isHost,
+      isRanked: isRankedPvP,
       nextRound
     });
   },
