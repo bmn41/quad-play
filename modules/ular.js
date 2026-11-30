@@ -60,7 +60,7 @@ const SnakeGame = {
     st.textContent = `
       .ular-dice-bar{display:flex;align-items:center;justify-content:center;gap:12px;padding:2px 0}
       .dice3d-cube{width:54px;height:54px;border-radius:14px;background:linear-gradient(145deg,#ffffff 0%,#f1f5f9 55%,#cbd5e1 100%);border:2.5px solid #dc2626;box-shadow:0 6px 0 #991b1b,0 10px 20px rgba(0,0,0,.5),inset 0 2px 3px #fff;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:7px;gap:2px;transition:transform .12s;flex-shrink:0}
-      .dice3d-cube.tumble{animation:ularDiceTumble .22s linear infinite}
+      .dice3d-cube.tumble{animation:ularDiceTumble .34s linear infinite}
       .dice3d-pip{width:9px;height:9px;border-radius:50%;margin:auto;background:radial-gradient(circle at 30% 30%,#ef4444,#991b1b);box-shadow:inset 0 1px 2px rgba(0,0,0,.45);opacity:0}
       .dice3d-pip.on{opacity:1}
       .dice3d-pip.dark{background:radial-gradient(circle at 30% 30%,#334155,#0f172a)}
@@ -123,7 +123,7 @@ const SnakeGame = {
     this.updateHud();
 
     if (!this.online && this.players[this.turn]?.isAI) {
-      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(false); }, 700);
+      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(false); }, 1250);
     }
   },
 
@@ -614,14 +614,16 @@ const SnakeGame = {
     this._rollIv = setInterval(() => {
       const box = document.getElementById('snakeDiceBox');
       if (box) box.innerHTML = this.diceHtml(1 + Math.floor(Math.random() * 6), true);
-      if (++ticks >= 7) {
+      if (++ticks >= 10) {
         clearInterval(this._rollIv);
         this.dice = val;
         if (box) box.innerHTML = this.diceHtml(val, false);
-        this.rolling = false;
-        this.movePlayer(val);
+        this._aiTimer = setTimeout(() => {
+          this.rolling = false;
+          if (!this.over) this.movePlayer(val);
+        }, 380);
       }
-    }, 65);
+    }, 105);
   },
 
   animatePath(pIdx, waypoints, onDone) {
@@ -633,7 +635,7 @@ const SnakeGame = {
       return;
     }
     this.animating = true;
-    const stepMs = 155;
+    const stepMs = 290;
     let seg = 0;
     let segStart = performance.now();
     const run = (now) => {
@@ -679,7 +681,7 @@ const SnakeGame = {
     for (let s = 0; s < val; s++) {
       if (cur === 100) dir = -1;
       cur += dir;
-      waypoints.push({ xy: this.cellXY(cur, W), hop: true, dur: 150, sfx: 'move' });
+      waypoints.push({ xy: this.cellXY(cur, W), hop: true, dur: 290, sfx: 'move' });
     }
 
     let finalPos = cur;
@@ -687,7 +689,7 @@ const SnakeGame = {
     if (this.LADDERS[cur]) {
       finalPos = this.LADDERS[cur];
       specialMsg = `🪜 ${p.name} naik tangga ${cur} → ${finalPos}!`;
-      waypoints.push({ xy: this.cellXY(finalPos, W), hop: false, dur: 420, sfx: 'ladder' });
+      waypoints.push({ xy: this.cellXY(finalPos, W), hop: false, dur: 760, sfx: 'ladder' });
     } else if (this.SNAKES[cur]) {
       finalPos = this.SNAKES[cur];
       specialMsg = `🐍 ${p.name} meluncur turun ular ${cur} → ${finalPos}!`;
@@ -696,7 +698,7 @@ const SnakeGame = {
       for (let k = 1; k <= 8; k++) {
         waypoints.push({
           xy: this.snakePoint(cur, finalPos, k / 8, W, sIdx),
-          hop: false, dur: 65, sfx: k === 1 ? 'snake' : ''
+          hop: false, dur: 110, sfx: k === 1 ? 'snake' : ''
         });
       }
     }
@@ -726,7 +728,7 @@ const SnakeGame = {
           const ai = this.players[this.turn];
           const useTac = (State.aiLevel === 'sulit' || State.aiLevel === 'extrim') && ai.reroll > 0 && Math.random() < 0.45;
           this.execRoll(useTac);
-        }, 620);
+        }, 1350);
       }
     });
   },
@@ -818,7 +820,7 @@ const SnakeGame = {
         const fromXY = this.cellXY(prev[movedIdx].pos, W);
         const toXY = this.cellXY(this.players[movedIdx].pos, W);
         this._visXY[movedIdx] = fromXY;
-        this.animatePath(movedIdx, [{ xy: fromXY }, { xy: toXY, hop: true, dur: 320, sfx: 'move' }], () => {
+        this.animatePath(movedIdx, [{ xy: fromXY }, { xy: toXY, hop: true, dur: 480, sfx: 'move' }], () => {
           this.updateHud();
         });
         return;
