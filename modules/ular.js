@@ -88,7 +88,15 @@ const SnakeGame = {
     this.rolling = false;
     if (p.pos === 100) {
       this.over = true; this.draw(); this.updateHud(); this.syncIfHost();
-      App.declareWinner('ular', this.turn, `🏆 ${p.name} Menang Ular Tangga 3D!`);
+      const sorted = this.players.map((pl, idx) => ({ seat: idx, name: pl.name, pos: pl.pos }))
+        .sort((a, b) => (b.pos - a.pos) || (a.seat === this.turn ? -1 : 1));
+      const rankings = sorted.map((x, i) => ({
+        seat: x.seat,
+        name: x.name,
+        rank: i + 1,
+        detail: x.pos === 100 ? 'Mencapai Petak 100 👑' : `Berhenti di Petak ${x.pos}`
+      }));
+      App.declareWinner('ular', this.turn, `🏆 ${p.name} Menang Ular Tangga 3D!`, false, rankings);
       return;
     }
     if (val !== 6) this.turn = (this.turn + 1) % this.players.length;
