@@ -1,5 +1,5 @@
 /* =========================================================
-   MODUL GAME 4: KARTU JENDERAL (2–4 PEMAIN, FULL ATURAN KHUSUS)
+   MODUL GAME 4: KARTU JENDERAL (2–4 PEMAIN, FULL PERINGKAT 1–4)
    ========================================================= */
 const JenderalGame = {
   title: 'KARTU JENDERAL',
@@ -8,6 +8,7 @@ const JenderalGame = {
   TRIS_RANK:   { 2:1, 3:2, 4:3, 5:4, 6:5, 7:6, 8:7, 9:8, 10:9, 11:10, 12:11, 13:12, 14:13 },
   players: [], turn: 0, phase: 'PLAY',
   openingDecided: [], openingDrops: [],
+  finishOrder: [], jokerDropperSeat: -1,
   tableCombo: null, tableHistory: [], lastPlayIdx: -1, passedCount: 0,
   jenderalWinPending: false,
   selectedIds: [], hintIds: [], mustPlayCardId: null,
@@ -30,6 +31,105 @@ const JenderalGame = {
   },
   isRed(c) { return c.val === 99 || c.suit === '♥' || c.suit === '♦'; },
   isJoker(c) { return c.val === 98 || c.val === 99; },
+  isFinished(seat) { return this.finishOrder.includes(seat); },
+  activeSeats() {
+    const arr = [];
+    for (let i = 0; i < this.players.length; i++) if (!this.isFinished(i)) arr.push(i);
+    return arr;
+  },
+  nextActiveSeat(fromSeat) {
+    const n = this.players.length;
+    for (let step = 1; step <= n; step++) {
+      const idx = (fromSeat + step) % n;
+      if (!this.isFinished(idx)) return idx;
+    }
+    return fromSeat;
+  },
+
+  /* --- HITUNG SKOR PELUANG KEMENANGAN (UNTUK PERINGKAT 2 & 3 SAAT JENDERAL VS JOKER) --- */
+  calcWinChanceScore(p) {
+    const hand = p.hand || [];
+    if (hand.length === 0) return 1000;
+    // Semakin sedikit sisa kartu -> semakin besar peluang menang
+    let score = Math.max(10, (18 - hand.length) * 18);
+    // Tambahan kekuatan kombo di tangan (mengurangi jumlah langkah)
+    score += this.findCombos(hand, 'TANGGA').length * 14;
+    score += this.findCombos(hand, 'TRIS').length * 12;
+    if (State.roundNumber >= 2) score += Math.min(2, this.findCombos(hand, 'TRIS_GANDENG').length) * 8;
+    if (!p.ownsJoker) score += this.findCombos(hand, 'JENDERAL').length * 20;
+    // Tambahan kartu kontrol tinggi
+    hand.forEach(c => {
+      if (this.isJoker(c)) score += 16;
+      else if (c.val === 2) score += 10;
+      else if (c.val === 14) score += 5;
+      else if (c.val === 13) score += 3;
+      else if (c.val === 12) score += 2;
+    });
+    return Math.max(1, Math.round(score));
+  },
+
+  finishMatchWithRankings(rankings, msg) {
+    this.over = true;
+    State.lastWinnerIdx = rankings[0].seat;
+    this.jenderalWinPending = false;
+    this.render();
+    this.syncIfHost();
+    App.declareWinner('jenderal', rankings[0].seat, msg, false, rankings);
+  },
+
+  buildJenderalVictoryRankings(jenderalSeat) {
+    const n = this.players.length;
+    const jokerSeat = (this.jokerDropperSeat >= 0 && this.jokerDropperSeat !== jenderalSeat)
+      ? this.jokerDropperSeat : -1;
+
+    // Peringkat 1 = Pemilik Kartu Jenderal, Peringkat terakhir (#N) = Penjatuh Joker
+    const middleSeats = [];
+    for (let i = 0; i < n; i++) {
+      if (i !== jenderalSeat && i !== jokerSeat) middleSeats.push(i);
+    }
+    const scored = middleSeats.map(s => ({
+      seat: s,
+      alreadyRank: this.finishOrder.indexOf(s),
+      score: this.calcWinChanceScore(this.players[s]),
+      cardsLeft: this.players[s].hand.length
+    }));
+    // Urutkan pemain tengah berdasarkan peluang kemenangan tertinggi (jika sudah selesai lebih dulu, tetap unggul)
+    scored.sort((a, b) => {
+      if (a.alreadyRank !== -1 && b.alreadyRank === -1) return -1;
+      if (b.alreadyRank !== -1 && a.alreadyRank === -1) return 1;
+      if (a.alreadyRank !== -1 && b.alreadyRank !== -1) return a.alreadyRank - b.alreadyRank;
+      return (b.score - a.score) || (a.cardsLeft - b.cardsLeft);
+    });
+    const totalScore = scored.reduce((sum, x) => sum + x.score, 0) || 1;
+
+    const rankings = [];
+    rankings.push({
+      seat: jenderalSeat,
+      name: this.players[jenderalSeat].name,
+      rank: 1,
+      detail: '👑 Menjatuhkan Kartu Jenderal!'
+    });
+    scored.forEach((x, idx) => {
+      const pct = Math.round((x.score / totalScore) * 100);
+      rankings.push({
+        seat: x.seat,
+        name: this.players[x.seat].name,
+        rank: idx + 2,
+        detail: x.cardsLeft === 0
+          ? 'Kartu sudah habis lebih dulu'
+          : `📊 Peluang menang ${pct}% • Sisa ${x.cardsLeft} kartu`
+      });
+    });
+    if (jokerSeat !== -1) {
+      rankings.push({
+        seat: jokerSeat,
+        name: this.players[jokerSeat].name,
+        rank: n,
+        detail: '🃏 Menjatuhkan Joker & dikalahkan Jenderal'
+      });
+    }
+    return rankings;
+  },
 
   ultraShuffle(arr) {
     const a = arr.slice();
@@ -73,6 +173,8 @@ const JenderalGame = {
       p.ownsJoker = p.hand.some(c => this.isJoker(c));
     });
 
+    this.finishOrder = [];
+    this.jokerDropperSeat = -1;
     this.tableCombo = null; this.tableHistory = []; this.lastPlayIdx = -1; this.passedCount = 0;
     this.jenderalWinPending = false;
     this.selectedIds = []; this.hintIds = []; this.mustPlayCardId = null;
@@ -91,7 +193,7 @@ const JenderalGame = {
       this.phase = 'PLAY';
       this.turn = State.lastWinnerIdx % n;
       this.render();
-      UI.toast(`🏆 Ronde ${State.roundNumber}: ${this.players[this.turn].name} bebas menjatuhkan kartu pembuka (Tris/Tangga/Tunggal)!`);
+      UI.toast(`🏆 Ronde ${State.roundNumber}: ${this.players[this.turn].name} bebas menjatuhkan kartu pembuka!`);
       this.syncIfHost();
       this.triggerAIIfNeeded();
     }
@@ -126,11 +228,8 @@ const JenderalGame = {
           const tVal = tris[0].val;
           const pVal = pair[0].val;
           let validPair = false;
-          if (tVal === 3) {
-            validPair = tris.some(c => c.id === '3♣');
-          } else if (tVal >= 4 && tVal <= 14) {
-            validPair = (pVal >= 3 && pVal < tVal);
-          }
+          if (tVal === 3) validPair = tris.some(c => c.id === '3♣');
+          else if (tVal >= 4 && tVal <= 14) validPair = (pVal >= 3 && pVal < tVal);
           if (validPair) {
             return {
               type: 'TRIS_GANDENG',
@@ -161,9 +260,7 @@ const JenderalGame = {
     if (combo.type === 'JENDERAL' && (player?.ownsJoker || player?.hand?.some(c => this.isJoker(c)))) {
       return false;
     }
-    if (!table) {
-      return combo.type !== 'JENDERAL';
-    }
+    if (!table) return combo.type !== 'JENDERAL';
     if (table.type === 'JOKER') return combo.type === 'JENDERAL';
     if (table.type === 'JENDERAL') return combo.type === 'JENDERAL' && combo.rank > table.rank;
     if (table.type === 'SINGLE' && table.cards[0].val === 2) {
@@ -202,9 +299,7 @@ const JenderalGame = {
           return pVal >= 3 && pVal < tVal;
         });
         pairVals.sort((a, b) => this.SINGLE_RANK[a] - this.SINGLE_RANK[b]);
-        for (const pVal of pairVals) {
-          res.push([...tris3, ...byVal[pVal].slice(0, 2)]);
-        }
+        for (const pVal of pairVals) res.push([...tris3, ...byVal[pVal].slice(0, 2)]);
       }
     } else if (targetType === 'JENDERAL') {
       Object.values(byVal).forEach(g => { if (g.length === 4) res.push(g); });
@@ -234,6 +329,7 @@ const JenderalGame = {
     return res;
   },
   identify(type) {
+    if (this.isFinished(this.mySeat())) return;
     if (this._activeRecType === type && this.selectedIds.length > 0) {
       this.selectedIds = [];
       this.hintIds = [];
@@ -414,6 +510,7 @@ const JenderalGame = {
   },
 
   toggleSelect(id) {
+    if (this.isFinished(this.mySeat())) return;
     this._activeRecType = '';
     this.hintIds = [];
     if (this.selectedIds.length === 1 && this.selectedIds[0] === id) {
@@ -427,7 +524,7 @@ const JenderalGame = {
   humanPlay() {
     if (this.over || this.phase !== 'PLAY') return;
     const seat = this.mySeat();
-    if (this.turn !== seat) return UI.toast('Tunggu giliranmu!');
+    if (this.isFinished(seat) || this.turn !== seat) return UI.toast('Tunggu giliranmu!');
     const p = this.players[seat];
     const chosen = p.hand.filter(c => this.selectedIds.includes(c.id));
     if (!chosen.length) return UI.toast('Pilih kartu yang ingin dijatuhkan.');
@@ -471,7 +568,7 @@ const JenderalGame = {
   humanPass() {
     if (this.over || this.phase !== 'PLAY') return;
     const seat = this.mySeat();
-    if (this.turn !== seat) return;
+    if (this.isFinished(seat) || this.turn !== seat) return;
     if (!this.tableCombo) return UI.toast('Kamu sedang bebas jalan, tidak bisa Lewat!');
     if (this.online && !State.isHost) {
       Net.broadcast({ type: 'ACTION', payload: { act: 'PASS', seat } });
@@ -492,49 +589,83 @@ const JenderalGame = {
     if (seat === this.mySeat()) { this.selectedIds = []; this.hintIds = []; this._activeRecType = ''; }
     SFX.card();
 
-    if (combo.type === 'JENDERAL') {
+    if (combo.type === 'JOKER') {
+      this.jokerDropperSeat = seat;
+      this.jenderalWinPending = false;
+    } else if (combo.type === 'JENDERAL') {
       SFX.capture();
       if (State.roundNumber >= 2 && (prevTable?.type === 'JOKER' || this.jenderalWinPending)) {
         this.jenderalWinPending = true;
-        UI.toast(`👑 ${p.name} jatuhkan JENDERAL ${this.lbl(combo.cards[0].val)}! Jika tak ada Jenderal lebih tinggi, ${p.name} LANGSUNG MENANG!`);
+        UI.toast(`👑 ${p.name} jatuhkan JENDERAL ${this.lbl(combo.cards[0].val)}! Jika tak ada Jenderal lebih tinggi, ${p.name} Peringkat #1!`);
       } else {
         UI.toast(`💥 ${p.name} jatuhkan JENDERAL ${this.lbl(combo.cards[0].val)}! (Ronde 1: cek Jenderal lebih tinggi, lalu pemegang tertinggi jalan bebas)`);
       }
     } else {
       this.jenderalWinPending = false;
+      this.jokerDropperSeat = -1;
     }
 
+    // Jika kartu habis (dan tidak sedang adu Jenderal di Ronde 2+) -> Catat peringkat & lanjutkan jika masih ≥ 2 pemain aktif
     if (p.hand.length === 0 && !this.jenderalWinPending) {
-      this.over = true; State.lastWinnerIdx = seat; this.render(); this.syncIfHost();
-      App.declareWinner('jenderal', seat, `🏆 ${p.name} menghabiskan kartu & Menang!`);
+      if (!this.finishOrder.includes(seat)) this.finishOrder.push(seat);
+      const rankPos = this.finishOrder.length;
+      const remaining = this.activeSeats();
+
+      if (remaining.length <= 1) {
+        if (remaining.length === 1) this.finishOrder.push(remaining[0]);
+        const n = this.players.length;
+        const rankings = this.finishOrder.map((sIdx, i) => ({
+          seat: sIdx,
+          name: this.players[sIdx].name,
+          rank: i + 1,
+          detail: i === 0 ? 'Kartu habis paling cepat!' : (i === n - 1 ? `Sisa ${this.players[sIdx].hand.length} kartu` : `Selesai urutan #${i + 1}`)
+        }));
+        const winName = this.players[this.finishOrder[0]].name;
+        this.finishMatchWithRankings(rankings, `🏆 ${winName} Peringkat #1 Kartu Jenderal!`);
+        return;
+      }
+
+      // Masih ada ≥ 2 pemain aktif -> lanjut bermain menentukan Peringkat 2, 3, 4!
+      SFX.win();
+      UI.toast(`🏆 ${p.name} mengamankan Peringkat #${rankPos}! Permainan lanjut mencari Peringkat #${rankPos + 1}...`);
+      this.turn = this.nextActiveSeat(seat);
+      this.render(); this.syncIfHost(); this.triggerAIIfNeeded();
       return;
     }
-    this.turn = (seat + 1) % this.players.length;
+
+    this.turn = this.nextActiveSeat(seat);
     this.render(); this.syncIfHost(); this.triggerAIIfNeeded();
   },
   execPass(seat) {
     this.passedCount++;
     UI.toast(`⏭️ ${this.players[seat].name} Lewat`);
-    const next = (seat + 1) % this.players.length;
-    if (next === this.lastPlayIdx || this.passedCount >= this.players.length - 1) {
+    const active = this.activeSeats();
+    const next = this.nextActiveSeat(seat);
+    const ownerFinished = this.isFinished(this.lastPlayIdx);
+    const neededPasses = ownerFinished ? active.length : Math.max(1, active.length - 1);
+
+    if ((!ownerFinished && next === this.lastPlayIdx) || this.passedCount >= neededPasses) {
+      // Ronde 2+ Adu Jenderal selesai tanpa ada Jenderal lebih tinggi -> Pemenang #1 = Jenderal, Terakhir = Penjatuh Joker, Tengah = Peluang Menang
       if (this.jenderalWinPending && State.roundNumber >= 2) {
-        const winSeat = this.lastPlayIdx;
-        const winName = this.players[winSeat].name;
-        this.over = true; State.lastWinnerIdx = winSeat; this.jenderalWinPending = false;
-        this.render(); this.syncIfHost();
-        App.declareWinner('jenderal', winSeat, `👑 JENDERAL Tertinggi di Ronde ${State.roundNumber}! ${winName} LANGSUNG MENANG!`);
+        const jendSeat = this.lastPlayIdx;
+        const rankings = this.buildJenderalVictoryRankings(jendSeat);
+        const msg = `👑 JENDERAL di Ronde ${State.roundNumber}! ${this.players[jendSeat].name} Peringkat #1!`;
+        this.finishMatchWithRankings(rankings, msg);
         return;
       }
-      if (this.players[this.lastPlayIdx]?.hand.length === 0) {
-        const winSeat = this.lastPlayIdx;
-        this.over = true; State.lastWinnerIdx = winSeat;
-        this.render(); this.syncIfHost();
-        App.declareWinner('jenderal', winSeat, `🏆 ${this.players[winSeat].name} Menang Kartu Jenderal!`);
-        return;
+
+      this.tableCombo = null;
+      this.passedCount = 0;
+      this.jenderalWinPending = false;
+      this.jokerDropperSeat = -1;
+
+      if (ownerFinished) {
+        this.turn = this.nextActiveSeat(this.lastPlayIdx);
+        UI.toast(`✨ Semua lewat! ${this.players[this.turn].name} bebas jalan.`);
+      } else {
+        this.turn = this.lastPlayIdx;
+        UI.toast(`✨ Semua lewat! ${this.players[this.turn].name} bebas jalan (Tris/Tangga/Tunggal).`);
       }
-      this.tableCombo = null; this.passedCount = 0; this.jenderalWinPending = false;
-      this.turn = this.lastPlayIdx;
-      UI.toast(`✨ Semua lewat! ${this.players[this.turn].name} bebas jalan (Tris/Tangga/Tunggal).`);
     } else {
       this.turn = next;
     }
@@ -542,12 +673,13 @@ const JenderalGame = {
   },
   triggerAIIfNeeded() {
     if (this.over || this.online) return;
-    if (this.players[this.turn]?.isAI) {
+    if (!this.isFinished(this.turn) && this.players[this.turn]?.isAI) {
       this._aiTimer = setTimeout(() => { if (!this.over) this.aiTurn(); }, 680);
     }
   },
   aiTurn() {
     const seat = this.turn, p = this.players[seat];
+    if (!p || this.isFinished(seat)) return;
     if (this.mustPlayCardId) {
       const c = p.hand.find(x => x.id === this.mustPlayCardId) || p.hand[0];
       this.execPlay(seat, [c], this.classify([c])); return;
@@ -735,6 +867,7 @@ const JenderalGame = {
     const opps = [];
     for (let k = 1; k < n; k++) opps.push({ idx: (meIdx + k) % n, p: this.players[(meIdx + k) % n], dir: k === 1 ? '➡️ Kanan' : '' });
     const me = this.players[meIdx] || this.players[0];
+    const myFinishRank = this.finishOrder.indexOf(meIdx) + 1;
     const waitingGuest = this.online && State.roomPlayers.length < 2;
 
     const totalDropped = this.tableHistory.reduce((sum, g) => sum + g.cards.length, 0);
@@ -767,7 +900,7 @@ const JenderalGame = {
       } else if (this.tableCombo.type === 'JOKER') {
         tableStatus = `🃏 JOKER (${owner}) → Hanya bisa dilawan JENDERAL!`;
       } else if (this.tableCombo.type === 'JENDERAL') {
-        tableStatus = `👑 JENDERAL (${owner}) → Lawan Jenderal lebih tinggi${this.jenderalWinPending ? ' (Atau Langsung Menang!)' : ''}`;
+        tableStatus = `👑 JENDERAL (${owner}) → Lawan Jenderal lebih tinggi${this.jenderalWinPending ? ' (Atau Langsung Peringkat #1!)' : ''}`;
       } else {
         tableStatus = `🔥 Lawan: ${this.tableCombo.type} (${owner})`;
       }
@@ -777,27 +910,37 @@ const JenderalGame = {
     const openingBtns = this.phase === 'OPENING_TRIS'
       ? `<button class="btn3d gold sm" onclick="JenderalGame.humanOpeningAction(true)" ${disOpen?'disabled':''}>🔥 Jatuhkan Tris</button>
          <button class="btn3d dark sm" onclick="JenderalGame.humanOpeningAction(false)" ${disOpen?'disabled':''}>${this.openingDecided[meIdx]?'⏳ Menunggu Lawan...':'⏭️ Lewat / Selesai'}</button>`
-      : `<button class="btn3d emerald sm" onclick="JenderalGame.humanPlay()" ${waitingGuest||this.turn!==meIdx?'disabled':''}>🃏 Jatuhkan</button>
-         <button class="btn3d rose sm" onclick="JenderalGame.humanPass()" ${waitingGuest||this.turn!==meIdx||!this.tableCombo?'disabled':''}>⏭️ Lewat</button>`;
+      : `<button class="btn3d emerald sm" onclick="JenderalGame.humanPlay()" ${waitingGuest||myFinishRank>0||this.turn!==meIdx?'disabled':''}>🃏 Jatuhkan</button>
+         <button class="btn3d rose sm" onclick="JenderalGame.humanPass()" ${waitingGuest||myFinishRank>0||this.turn!==meIdx||!this.tableCombo?'disabled':''}>⏭️ Lewat</button>`;
 
     const recMark = t => this._activeRecType === t ? '✓ ' : '🔍 ';
     const allTg = State.roundNumber >= 2 ? this.findCombos(me.hand, 'TRIS_GANDENG') : [];
     const usableTg = (this.phase === 'PLAY' && this.tableCombo?.type === 'TRIS_GANDENG')
       ? allTg.filter(g => this.canBeat(this.classify(g), this.tableCombo, me))
       : allTg;
-    const tgDisabled = usableTg.length === 0;
+    const tgDisabled = myFinishRank > 0 || usableTg.length === 0;
     const tgBtn = State.roundNumber >= 2
       ? `<button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS_GANDENG')" ${tgDisabled?'disabled':''}>${recMark('TRIS_GANDENG')}Tris Gandeng</button>`
       : '';
     const jokerWarn = me.ownsJoker ? ' • 🃏 Pemilik Joker (Jenderal Hangus)' : '';
+    const handContent = myFinishRank > 0
+      ? `<div style="margin:auto;padding:14px;text-align:center;color:#fde047;font-weight:800;font-size:.9rem">🏆 Kamu sudah selesai di Peringkat #${myFinishRank}! Menunggu peringkat lainnya selesai...</div>`
+      : me.hand.map(c => this.cardHtml(c, true, false)).join('');
+
     document.getElementById('gameWorkspace').innerHTML = `
       <div class="jend-arena">
         <div class="jend-opps">
-          ${opps.map(o => `
-            <div class="jend-seat ${this.turn===o.idx && this.phase==='PLAY'?'active-turn':''}">
-              <div style="font-size:.78rem;font-weight:800">${o.p.name} ${o.dir}</div>
-              <div style="color:#fbbf24;font-weight:800;font-size:.82rem">🂠 ${o.p.hand.length} Kartu</div>
-            </div>`).join('')}
+          ${opps.map(o => {
+            const fRank = this.finishOrder.indexOf(o.idx) + 1;
+            const seatInfo = fRank > 0
+              ? `<div style="color:#34d399;font-weight:800;font-size:.82rem">🏆 Peringkat #${fRank}</div>`
+              : `<div style="color:#fbbf24;font-weight:800;font-size:.82rem">🂠 ${o.p.hand.length} Kartu</div>`;
+            return `
+              <div class="jend-seat ${this.turn===o.idx && this.phase==='PLAY' && fRank===0?'active-turn':''}">
+                <div style="font-size:.78rem;font-weight:800">${o.p.name} ${o.dir}</div>
+                ${seatInfo}
+              </div>`;
+          }).join('')}
         </div>
         <div class="jend-center">
           <div class="flex-between" style="padding:0 4px;flex-wrap:wrap">
@@ -806,19 +949,19 @@ const JenderalGame = {
           </div>
           <div class="table-all-cards" id="jendTableAll">${historyHtml}</div>
           <div class="jend-controls">
-            <button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS')">${recMark('TRIS')}Tris</button>
+            <button class="btn3d primary sm" onclick="JenderalGame.identify('TRIS')" ${myFinishRank>0?'disabled':''}>${recMark('TRIS')}Tris</button>
             ${tgBtn}
-            <button class="btn3d purple sm" onclick="JenderalGame.identify('TANGGA')">${recMark('TANGGA')}Tangga</button>
-            <button class="btn3d gold sm" onclick="JenderalGame.identify('JENDERAL')">${recMark('JENDERAL')}Jenderal</button>
+            <button class="btn3d purple sm" onclick="JenderalGame.identify('TANGGA')" ${myFinishRank>0?'disabled':''}>${recMark('TANGGA')}Tangga</button>
+            <button class="btn3d gold sm" onclick="JenderalGame.identify('JENDERAL')" ${myFinishRank>0?'disabled':''}>${recMark('JENDERAL')}Jenderal</button>
             ${openingBtns}
           </div>
         </div>
         <div>
           <div class="flex-between" style="padding:0 6px;flex-wrap:wrap">
-            <strong style="font-size:.82rem;color:${this.turn===meIdx?'#fde047':'#fff'}">✋ Tanganmu (${me.hand.length} kartu)${jokerWarn}</strong>
+            <strong style="font-size:.82rem;color:${this.turn===meIdx?'#fde047':'#fff'}">${myFinishRank>0 ? `🏆 Selesai: Peringkat #${myFinishRank}` : `✋ Tanganmu (${me.hand.length} kartu)${jokerWarn}`}</strong>
             <span class="small-muted" style="color:#a7f3d0">${State.roundNumber>=2?'⚡ Ronde 2+: Tris Gandeng Aktif & Jenderal vs Joker = Menang!':'Ronde 1: Jenderal vs Joker = Lanjut'}</span>
           </div>
-          <div class="hand-tray" id="jendHandTray" onscroll="JenderalGame._handScrollLeft=this.scrollLeft">${me.hand.map(c => this.cardHtml(c, true, false)).join('')}</div>
+          <div class="hand-tray" id="jendHandTray" onscroll="JenderalGame._handScrollLeft=this.scrollLeft">${handContent}</div>
         </div>
       </div>`;
 
@@ -840,9 +983,9 @@ const JenderalGame = {
     if (p.act === 'OPEN_TRIS') {
       if (this.phase === 'OPENING_TRIS') this.execOpeningAction(p.seat, p.dropTris, p.cardIds || []);
     } else if (p.act === 'PASS') {
-      if (this.phase === 'PLAY' && this.turn === p.seat) this.execPass(p.seat);
+      if (this.phase === 'PLAY' && this.turn === p.seat && !this.isFinished(p.seat)) this.execPass(p.seat);
     } else if (p.act === 'PLAY') {
-      if (this.phase !== 'PLAY' || this.turn !== p.seat) return;
+      if (this.phase !== 'PLAY' || this.turn !== p.seat || this.isFinished(p.seat)) return;
       const pl = this.players[p.seat]; if (!pl) return;
       const chosen = pl.hand.filter(c => (p.cardIds || []).includes(c.id));
       if (!chosen.length) return;
@@ -855,6 +998,7 @@ const JenderalGame = {
     return {
       players: this.players, turn: this.turn, phase: this.phase,
       openingDecided: this.openingDecided, openingDrops: this.openingDrops,
+      finishOrder: this.finishOrder, jokerDropperSeat: this.jokerDropperSeat,
       tableCombo: this.tableCombo, tableHistory: this.tableHistory,
       lastPlayIdx: this.lastPlayIdx, passedCount: this.passedCount,
       jenderalWinPending: this.jenderalWinPending, mustPlayCardId: this.mustPlayCardId,
