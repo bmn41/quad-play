@@ -1121,8 +1121,16 @@ const UI = {
     if (d.classList.contains('open')) {
       State.unreadChat = 0;
       document.getElementById('chatUnread').style.display = 'none';
-      if (Net.chatTab === 'dm') Net.loadChatUsers();
-      Net.fetchChatNow();
+      // Jika ada chat privat baru masuk, langsung buka obrolan dari pengirim tersebut!
+      if (Net.pendingDm) {
+        Net.dmTarget = Net.pendingDm;
+        Net.pendingDm = null;
+        Net.updateDmTabBadge();
+        Net.setChatTab('dm');
+      } else {
+        if (Net.chatTab === 'dm') Net.loadChatUsers();
+        Net.fetchChatNow();
+      }
     }
     SFX.click();
   },
@@ -1164,8 +1172,11 @@ const Net = {
   seenVoiceSigIds: new Set(),
   chatTab: 'global', // 'global' | 'dm' | 'room'
   dmTarget: null,    // { userId, nickname }
+  pendingDm: null,   // pengirim DM terbaru yang belum dibuka
   chatUsers: [],
+  _chatUsersLoaded: false,
   seenChatIds: new Set(),
+  seenDmAlertIds: new Set(),
   _p2pChatStamp: {},
   lastChatTs: 0,
   chatTimer: null,
@@ -1506,7 +1517,8 @@ const Net = {
             userId: State.user.userId,
             roomCode: State.roomCode || '',
             isHost: State.isHost,
-            lastStateVer: this.lastStateVer
+            lastStateVer: this.lastStateVer,
+            lastDmTs: this.getLastDmTs()
           });
           if (res.ok) {
             if (State.roomCode && !State.isHost && res.roomClosed) {
@@ -1529,6 +1541,9 @@ const Net = {
               }
               if (State.roomCode && Array.isArray(res.voiceSignals) && res.voiceSignals.length) {
                 res.voiceSignals.forEach(vs => this.handleVoiceSignal(vs));
+              }
+              if (Array.isArray(res.dmAlerts) && res.dmAlerts.length) {
+                this.handleIncomingDmAlerts(res.dmAlerts);
               }
               if (!this.activeNotif && Array.isArray(res.notifications) && res.notifications.length) {
                 const fresh = res.notifications.find(n => !this.handledNotifIds.has(n.id));
@@ -1827,9 +1842,111 @@ const Net = {
     if (this.chatTab === 'dm') return '';
     return 'GLOBAL';
   },
+  getLastDmTs() {
+    if (!State.user) return 0;
+    return Number(localStorage.getItem('qp_last_dm_ts_' + State.user.userId) || 0);
+  },
+  setLastDmTs(ts) {
+    if (!State.user) return;
+    const prev = this.getLastDmTs();
+    if (ts > prev) localStorage.setItem('qp_last_dm_ts_' + State.user.userId, String(ts));
+  },
+  saveLastDmPartner(partner) {
+    if (!State.user || !partner || !partner.userId) return;
+    localStorage.setItem('qp_last_dm_partner_' + State.user.userId, JSON.stringify({
+      userId: partner.userId,
+      nickname: partner.nickname || partner.userId
+    }));
+  },
+  updateDmTabBadge() {
+    const btn = document.getElementById('chatTabDm');
+    if (btn) btn.textContent = this.pendingDm ? '👤 Privat 🔴' : '👤 Privat';
+  },
+  ensureDmUserInDropdown(userId, nickname) {
+    if (!userId) return;
+    if (!this.chatUsers.some(u => u.userId === userId)) {
+      this.chatUsers.unshift({ userId, nickname: nickname || userId });
+    }
+    const sel = document.getElementById('chatDmSelect');
+    if (!sel) return;
+    const curVal = this.dmTarget ? this.dmTarget.userId : '';
+    sel.innerHTML = '<option value="">-- Pilih pemain tujuan (chat 2 hari) --</option>' +
+      this.chatUsers.map(u => `<option value="${u.userId}" ${u.userId === curVal ? 'selected' : ''}>${u.nickname}</option>`).join('');
+  },
+  handleIncomingDmAlerts(alerts) {
+    if (!State.user || !Array.isArray(alerts) || !alerts.length) return;
+    const fresh = [];
+    for (const a of alerts) {
+      if (!a || !a.fromUserId || a.fromUserId === State.user.userId) continue;
+      if (a.id && this.seenDmAlertIds.has(a.id)) continue;
+      if (a.id) this.seenDmAlertIds.add(a.id);
+      this.setLastDmTs(Number(a.timestamp || 0));
+      fresh.push(a);
+    }
+    if (!fresh.length) return;
+
+    const latest = fresh[fresh.length - 1];
+    const sender = { userId: latest.fromUserId, nickname: latest.fromNick || 'Teman' };
+    this.saveLastDmPartner(sender);
+    this.ensureDmUserInDropdown(sender.userId, sender.nickname);
+
+    const drawerOpen = document.getElementById('chatDrawer')?.classList.contains('open');
+    const viewingSameDm = Boolean(drawerOpen && this.chatTab === 'dm' && this.dmTarget?.userId === sender.userId);
+
+    if (viewingSameDm) {
+      // Sedang membuka obrolan dengan pengirim ini -> langsung tampilkan balasan tanpa menunggu
+      fresh.forEach(m => {
+        if (m.fromUserId !== sender.userId) return;
+        if (m.id && this.seenChatIds.has(m.id)) return;
+        if (m.id) this.seenChatIds.add(m.id);
+        this.lastChatTs = Math.max(this.lastChatTs, Number(m.timestamp || 0));
+        this.appendChatMsg(m.fromNick, m.message, false, false);
+      });
+      SFX.card();
+      return;
+    }
+
+    if (drawerOpen && this.chatTab === 'dm' && !this.dmTarget) {
+      // Sedang membuka tab Privat tapi belum pilih siapa pun -> langsung buka chat pengirim
+      this.dmTarget = sender;
+      this.pendingDm = null;
+      this.updateDmTabBadge();
+      this.setChatTab('dm');
+      SFX.card();
+      return;
+    }
+
+    // Drawer tertutup atau sedang di tab lain -> tandai pengirim agar langsung terbuka saat klik Chat / Privat
+    this.pendingDm = sender;
+    this.updateDmTabBadge();
+    if (!drawerOpen) {
+      State.unreadChat += fresh.length;
+      const badge = document.getElementById('chatUnread');
+      if (badge) { badge.textContent = State.unreadChat; badge.style.display = 'inline'; }
+    }
+    SFX.card();
+    const preview = String(latest.message || '').slice(0, 48);
+    UI.toast(`💬 Chat privat dari ${sender.nickname}: ${preview}`);
+  },
   setChatTab(tab) {
     if (tab === 'room' && !State.roomCode) tab = 'global';
     this.chatTab = tab;
+    if (tab === 'dm') {
+      if (this.pendingDm) {
+        this.dmTarget = this.pendingDm;
+        this.pendingDm = null;
+        this.updateDmTabBadge();
+      } else if (!this.dmTarget && State.user) {
+        try {
+          const savedPartner = JSON.parse(localStorage.getItem('qp_last_dm_partner_' + State.user.userId) || 'null');
+          if (savedPartner && savedPartner.userId) this.dmTarget = savedPartner;
+        } catch (_) {}
+      }
+      if (this.dmTarget) {
+        this.saveLastDmPartner(this.dmTarget);
+        this.ensureDmUserInDropdown(this.dmTarget.userId, this.dmTarget.nickname);
+      }
+    }
     document.getElementById('chatTabGlobal')?.classList.toggle('active', tab === 'global');
     document.getElementById('chatTabDm')?.classList.toggle('active', tab === 'dm');
     document.getElementById('chatTabRoom')?.classList.toggle('active', tab === 'room');
@@ -1855,10 +1972,14 @@ const Net = {
   },
   async loadChatUsers(force = false) {
     if (!State.user || !navigator.onLine) return;
-    if (!force && this.chatUsers.length) return;
+    if (!force && this._chatUsersLoaded) return;
     const res = await API.call('listChatUsers', { userId: State.user.userId });
     if (!res.ok || !Array.isArray(res.users)) return;
+    this._chatUsersLoaded = true;
     this.chatUsers = res.users;
+    if (this.dmTarget && !this.chatUsers.some(u => u.userId === this.dmTarget.userId)) {
+      this.chatUsers.unshift(this.dmTarget);
+    }
     const sel = document.getElementById('chatDmSelect');
     if (!sel) return;
     const curVal = this.dmTarget ? this.dmTarget.userId : '';
@@ -1873,18 +1994,15 @@ const Net = {
     }
     const found = this.chatUsers.find(u => u.userId === userId);
     this.dmTarget = found || { userId, nickname: userId };
+    this.saveLastDmPartner(this.dmTarget);
     this.setChatTab('dm');
   },
   openDmWith(userId, nickname) {
-    if (!this.chatUsers.some(u => u.userId === userId)) {
-      this.chatUsers.unshift({ userId, nickname });
-    }
     this.dmTarget = { userId, nickname };
-    const sel = document.getElementById('chatDmSelect');
-    if (sel) {
-      sel.innerHTML = '<option value="">-- Pilih pemain tujuan (chat 2 hari) --</option>' +
-        this.chatUsers.map(u => `<option value="${u.userId}" ${u.userId === userId ? 'selected' : ''}>${u.nickname}</option>`).join('');
-    }
+    this.pendingDm = null;
+    this.updateDmTabBadge();
+    this.saveLastDmPartner(this.dmTarget);
+    this.ensureDmUserInDropdown(userId, nickname);
     UI.closeModal('modalOnlineHub');
     const d = document.getElementById('chatDrawer');
     if (d && !d.classList.contains('open')) d.classList.add('open');
