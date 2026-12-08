@@ -112,9 +112,9 @@ const DamGame = {
         </div>
         <div class="small-muted">
           ${!this.online ? `🤖 AI Ronde ${State.roundNumber}: <b style="color:#fbbf24">${this.aiTierLabel()}</b> • ` : ''}
-          Bidak biasa: makan ke-1 <b>maju/samping</b>, makan berantai ke-2+ <b>bisa mundur</b>! Tidak makan saat ada peluang = <b>tereliminasi 🔥</b>. Base lawan = <b>RAJA 👑</b>.
+          Bidak biasa: makan ke-1 <b>maju/samping</b>, makan berantai ke-2+ <b>bisa mundur &amp; tidak wajib</b> (makan 1 saja bebas berhenti). Tidak makan sama sekali saat ada peluang = <b>tereliminasi 🔥</b>. Base lawan = <b>RAJA 👑</b>.
         </div>
-        <button id="damStopChainBtn" class="btn3d gold sm" style="display:none" onclick="DamGame.requestFinishChain()">✅ Selesai Giliran</button>
+        <button id="damStopChainBtn" class="btn3d gold" style="display:none;width:100%" onclick="DamGame.requestFinishChain()">✅ Cukup Makan 1 • Selesai Giliran</button>
       </div>`;
     const cv = document.getElementById('damCanvas');
     cv.addEventListener('pointerdown', e => this.onClick(e));
@@ -271,7 +271,13 @@ const DamGame = {
       this.execMove(chosen);
       return;
     }
-    if (this.chainPiece) return;
+    if (this.chainPiece) {
+      // Klik ulang bidak yang baru makan = langsung selesai giliran (cukup makan 1)
+      if (r === this.chainPiece[0] && c === this.chainPiece[1]) {
+        this.requestFinishChain();
+      }
+      return;
+    }
     if (this.board[r][c] * this.turn > 0) {
       this.selected = [r, c];
       this.validMoves = this.getMovesFor(this.board, r, c, false, false);
@@ -279,10 +285,19 @@ const DamGame = {
     }
   },
   requestFinishChain() {
+    if (!this.chainPiece || this.over) return;
     if (this.online && !State.isHost) {
+      this.chainPiece = null;
+      this.selected = null;
+      this.validMoves = [];
+      const btn = document.getElementById('damStopChainBtn');
+      if (btn) btn.style.display = 'none';
+      SFX.click();
+      this.draw();
       Net.broadcast({ type: 'ACTION', payload: { act: 'FINISH_CHAIN' } });
       return;
     }
+    SFX.click();
     this.finishChain();
   },
   handleRemoteAction(p) {
@@ -383,14 +398,19 @@ const DamGame = {
     this._lastMove = { id: this._lastMoveId, fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, cap: m.cap || null, val: finalPiece, burned: burnedCells };
     this.triggerMoveAnim(m, finalPiece, burnedCells);
 
-    // Rantai makan beruntun (ke-2 dan seterusnya: allowBackCap = true -> BISA makan mundur!)
+    // Rantai makan beruntun bersifat OPSIONAL (tidak wajib makan 2+, cukup makan 1 bebas berhenti)
     if (m.cap) {
       const moreCaps = this.getMovesFor(this.board, m.tr, m.tc, true, true);
       if (moreCaps.length > 0) {
         if (!this.online && this.turn === -1) {
+          const nextCap = this.pickBestChainMove(moreCaps);
+          if (!nextCap) {
+            this.finishChain();
+            return;
+          }
           this.draw(); this.updateHud();
           this._aiTimer = setTimeout(() => {
-            if (!this.over) this.execMove(this.pickBestChainMove(moreCaps));
+            if (!this.over) this.execMove(nextCap);
           }, 420);
           return;
         }
@@ -399,13 +419,12 @@ const DamGame = {
         this.validMoves = moreCaps;
         const btn = document.getElementById('damStopChainBtn');
         if (btn && (!this.online || this.turn === this.mySide())) btn.style.display = 'inline-flex';
-        UI.toast('🔥 Bisa makan lagi (termasuk mundur)! Klik lingkaran merah untuk lanjut.');
+        UI.toast('🔥 Bisa makan lagi (tidak wajib)! Klik lingkaran merah untuk lanjut, atau klik bidakmu / Selesai Giliran untuk berhenti.');
         this.draw(); this.syncIfHost();
         return;
       }
     }
     this.finishChain();
-  },
   finishChain() {
     clearTimeout(this._aiTimer);
     this.chainPiece = null; this.selected = null; this.validMoves = [];
@@ -423,15 +442,25 @@ const DamGame = {
      ========================================================= */
   pickBestChainMove(caps) {
     const pw = this.aiPower();
-    if (pw <= 1) return caps[Math.floor(Math.random() * caps.length)];
-    let best = caps[0], bestScore = -999999;
+    if (pw <= 1) {
+      // AI pemula kadang memilih berhenti setelah makan 1
+      if (Math.random() < 0.35) return null;
+      return caps[Math.floor(Math.random() * caps.length)];
+    }
+    this._aiDeadline = Date.now() + 220;
+    const lookDepth = pw >= 3 ? 2 : 1;
+    // Bandingkan skor jika berhenti setelah makan 1 vs lanjut makan ke-2+
+    let bestScore = this.minimax(this.board, lookDepth, -999999, 999999, false, pw);
+    let best = null;
     for (const m of caps) {
       const nb = this.simulateMove(this.board, m, []);
-      const further = this.getMovesFor(nb, m.tr, m.tc, true, true).length;
-      const sc = this.evalBoard(nb, pw) + further * 75;
-      if (sc > bestScore) { bestScore = sc; best = m; }
+      const sc = this.minimax(nb, lookDepth, -999999, 999999, false, pw);
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = m;
+      }
     }
-    return best;
+    return best; // null = cukup makan 1, akhiri giliran
   },
   evalBoard(b, pw = 2) {
     let s = 0, c1 = 0, c2 = 0;
@@ -493,18 +522,31 @@ const DamGame = {
       nb[m.cap[0]][m.cap[1]] = 0;
       let cr = m.tr, cc = m.tc, guard = 0;
       while (guard++ < 4) {
-        // Rantai makan ke-2+: allowBackCap = true
+        // Rantai makan ke-2+ opsional (hanya lanjut jika lebih menguntungkan daripada berhenti)
         const more = this.getMovesFor(nb, cr, cc, true, true);
         if (!more.length) break;
-        const cm = more[0];
-        const cp = nb[cr][cc];
-        nb[cr][cc] = 0;
-        nb[cm.cap[0]][cm.cap[1]] = 0;
-        let np = cp;
-        if (cp === -1 && cm.tr === 4) np = -2;
-        else if (cp === 1 && cm.tr === 0) np = 2;
-        nb[cm.tr][cm.tc] = np;
-        cr = cm.tr; cc = cm.tc;
+        const sign = side === -1 ? 1 : -1;
+        let bestScore = this.evalBoard(nb, 2) * sign;
+        let bestCm = null, bestNextBoard = null;
+        for (const cm of more) {
+          const tb = nb.map(r => r.slice());
+          const cp = tb[cr][cc];
+          tb[cr][cc] = 0;
+          tb[cm.cap[0]][cm.cap[1]] = 0;
+          let np = cp;
+          if (cp === -1 && cm.tr === 4) np = -2;
+          else if (cp === 1 && cm.tr === 0) np = 2;
+          tb[cm.tr][cm.tc] = np;
+          const sc = this.evalBoard(tb, 2) * sign;
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestCm = cm;
+            bestNextBoard = tb;
+          }
+        }
+        if (!bestCm) break;
+        for (let rr = 0; rr < 5; rr++) nb[rr] = bestNextBoard[rr];
+        cr = bestCm.tr; cc = bestCm.tc;
       }
     } else if (capPieces && capPieces.length > 0) {
       for (const [br, bc] of capPieces) {
