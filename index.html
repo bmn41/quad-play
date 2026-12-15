@@ -531,6 +531,59 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
         <p>Kartu UNO HD 3D lengkap Skip, Reverse, +2, Wild +4, tombol UNO! + Chat &amp; Voice Room!</p>
         <div class="game-meta"><span>👥 2–4 Pemain / AI</span><span id="rkCardUno" class="rank-badge rk-Bronze">Bronze</span></div>
       </div>
+
+      <!-- 6. CATUR 3D -->
+      <div class="game-card card-catur" onclick="UI.openGameSetup('catur')">
+        <div class="game-art" style="background:radial-gradient(circle at 50% 20%,#1e3a8a 0%,#0f172a 62%,#020617 100%)">
+          <span class="art-tag">GRANDMASTER 3D</span>
+          <span class="art-play">MAIN ▶</span>
+          <svg viewBox="0 0 260 132" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="chGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fef08a"/><stop offset="50%" stop-color="#f59e0b"/><stop offset="100%" stop-color="#92400e"/></linearGradient>
+              <linearGradient id="chWhite" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#ffffff"/><stop offset="60%" stop-color="#e2e8f0"/><stop offset="100%" stop-color="#94a3b8"/></linearGradient>
+              <linearGradient id="chBlack" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#475569"/><stop offset="55%" stop-color="#1e293b"/><stop offset="100%" stop-color="#020617"/></linearGradient>
+              <radialGradient id="chGlow" cx="50%" cy="48%" r="50%"><stop offset="0%" stop-color="#38bdf8" stop-opacity=".42"/><stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/></radialGradient>
+            </defs>
+            <ellipse cx="130" cy="70" rx="108" ry="52" fill="url(#chGlow)"/>
+            <!-- Papan Catur Isometrik 3D -->
+            <polygon points="130,26 226,70 130,116 34,70" fill="#0f172a" transform="translate(0,8)"/>
+            <polygon points="130,26 226,70 130,116 34,70" fill="#78350f" stroke="url(#chGold)" stroke-width="3.5" stroke-linejoin="round"/>
+            <polygon points="130,34 212,70 130,108 48,70" fill="#fef3c7"/>
+            <polygon points="130,34 171,52 130,70 89,52" fill="#92400e"/>
+            <polygon points="130,70 171,89 130,108 89,89" fill="#92400e"/>
+            <polygon points="48,70 89,52 130,70 89,89" fill="#fef3c7"/>
+            <polygon points="130,70 171,52 212,70 171,89" fill="#fef3c7"/>
+            <!-- Raja Putih 3D (Kiri Tengah) -->
+            <g transform="translate(104,76)">
+              <ellipse cx="0" cy="14" rx="17" ry="7" fill="rgba(0,0,0,.48)"/>
+              <ellipse cx="0" cy="11" rx="15" ry="6" fill="#94a3b8"/>
+              <path d="M-13,10 C-11,-2 -8,-16 -6,-24 L6,-24 C8,-16 11,-2 13,10 Z" fill="url(#chWhite)" stroke="#475569" stroke-width="1.6"/>
+              <ellipse cx="0" cy="-24" rx="11" ry="4.5" fill="url(#chWhite)" stroke="#475569" stroke-width="1.5"/>
+              <rect x="-2.4" y="-42" width="4.8" height="16" rx="1.5" fill="url(#chGold)" stroke="#78350f" stroke-width="1"/>
+              <rect x="-7.5" y="-37" width="15" height="4.6" rx="1.5" fill="url(#chGold)" stroke="#78350f" stroke-width="1"/>
+            </g>
+            <!-- Menteri Hitam 3D (Kanan Tengah) -->
+            <g transform="translate(154,66)">
+              <ellipse cx="0" cy="14" rx="17" ry="7" fill="rgba(0,0,0,.55)"/>
+              <ellipse cx="0" cy="11" rx="15" ry="6" fill="#020617" stroke="#fbbf24" stroke-width="1.2"/>
+              <path d="M-13,10 C-10,-2 -8,-15 -6,-23 L6,-23 C8,-15 10,-2 13,10 Z" fill="url(#chBlack)" stroke="#fde68a" stroke-width="1.5"/>
+              <polygon points="-12,-22 -14,-35 -6,-27 0,-38 6,-27 14,-35 12,-22" fill="url(#chBlack)" stroke="#fde047" stroke-width="1.5" stroke-linejoin="round"/>
+              <circle cx="0" cy="-39" r="2.5" fill="#fde047"/>
+            </g>
+            <!-- Kuda Putih Mini (Depan) -->
+            <g transform="translate(132,96)">
+              <ellipse cx="0" cy="9" rx="13" ry="5.5" fill="rgba(0,0,0,.5)"/>
+              <path d="M-10,7 C-10,-2 -6,-10 -9,-15 C-11,-18 -4,-24 3,-22 C9,-20 11,-12 7,-6 C5,-2 8,3 10,7 Z" fill="url(#chWhite)" stroke="#334155" stroke-width="1.5"/>
+              <circle cx="2" cy="-16" r="1.4" fill="#0f172a"/>
+            </g>
+            <path d="M46 34 L48 39 L53 41 L48 43 L46 48 L44 43 L39 41 L44 39 Z" fill="#fef08a"/>
+            <path d="M214 30 L216 35 L221 37 L216 39 L214 44 L212 39 L207 37 L212 35 Z" fill="#38bdf8"/>
+          </svg>
+        </div>
+        <h3>CATUR 3D</h3>
+        <p>Papan &amp; bidak Staunton 3D modern, Rokade, En Passant, Promosi + AI Grandmaster &amp; Room Online!</p>
+        <div class="game-meta"><span>👥 2 Pemain / AI</span><span id="rkCardCatur" class="rank-badge rk-Bronze">Bronze</span></div>
+      </div>
     </section>
   </main>
 
@@ -725,6 +778,7 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
         <option value="ludo">🎲 Ludo 2–6</option>
         <option value="jenderal">🃏 Kartu Jenderal</option>
         <option value="uno">🎴 UNO 3D</option>
+        <option value="catur">♛ Catur 3D</option>
       </select>
       <select id="lbScopeFilter" class="inp" style="flex:1;margin:0;padding:8px" onchange="UI.loadLeaderboard()">
         <option value="global">🌍 Global</option>
@@ -983,7 +1037,7 @@ const UI = {
     const nextTxt = st.nextTier ? ` • Target ${st.nextTier.name}: ${st.nextTier.minPts} PTS` : ' • Rank Tertinggi!';
     document.getElementById('lobbyMeta').textContent =
       `WR ${st.winrate}% (${st.wins}M/${st.losses}K)${nextTxt} • ${u.city || 'Indonesia'}, ${u.country || 'Indonesia'}`;
-    ['dam', 'ular', 'ludo', 'jenderal', 'uno'].forEach(g => {
+    ['dam', 'ular', 'ludo', 'jenderal', 'uno', 'catur'].forEach(g => {
       const cap = g.charAt(0).toUpperCase() + g.slice(1);
       const el = document.getElementById('rkCard' + cap);
       if (el) {
@@ -1041,7 +1095,7 @@ const UI = {
     Net.scanNearby();
   },
   showNotifModal(n) {
-    const gNames = { dam: 'Dam', ular: 'Ular Tangga 3D', ludo: 'Ludo Arena', jenderal: 'Kartu Jenderal', uno: 'UNO 3D' };
+    const gNames = { dam: 'Dam', ular: 'Ular Tangga 3D', ludo: 'Ludo Arena', jenderal: 'Kartu Jenderal', uno: 'UNO 3D', catur: 'Catur 3D' };
     const gLbl = gNames[n.gameType] || String(n.gameType || '').toUpperCase();
     const titleEl = document.getElementById('notifTitle');
     const bodyEl = document.getElementById('notifBody');
@@ -1135,7 +1189,7 @@ const UI = {
     SFX.click();
   },
   openGameSetup(game) {
-    const titles = { dam: '♟️ Setup Dam', ular: '🐍 Setup Ular Tangga 3D', ludo: '🎲 Setup Ludo Arena (2–6 Orang)', jenderal: '🃏 Setup Kartu Jenderal' };
+    const titles = { dam: '♟️ Setup Dam', ular: '🐍 Setup Ular Tangga 3D', ludo: '🎲 Setup Ludo Arena (2–6 Orang)', jenderal: '🃏 Setup Kartu Jenderal', uno: '🎴 Setup UNO 3D', catur: '♛ Setup Catur 3D' };
     document.getElementById('setupTitle').textContent = titles[game];
     let html = '';
     if (game === 'ular' || game === 'uno') {
@@ -1630,7 +1684,7 @@ const Net = {
   async hostRoom(game) {
     UI.closeModal('modalSetup');
     if (State.roomCode) await this.closeCurrentRoom();
-    const maxP = Number(document.getElementById('setPlayers')?.value || (game === 'dam' ? 2 : 4));
+    const maxP = Number(document.getElementById('setPlayers')?.value || (game === 'dam' || game === 'catur' ? 2 : 4));
     const cardCount = 15;
     const code = 'QP' + Math.floor(1000 + Math.random() * 9000);
     UI.toast('Membuat Room Online ' + code + '...');
@@ -2166,7 +2220,7 @@ const App = {
     },
     async syncAllToDB() {
       if (!State.user || !navigator.onLine) return;
-      const localLosses = State.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 };
+      const localLosses = State.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 };
       const res = await API.call('syncOfflineData', {
         userId: State.user.userId,
         nickname: State.user.nickname,
@@ -2176,7 +2230,7 @@ const App = {
         lat: State.user.lat || 0,
         lng: State.user.lng || 0,
         avatarColor: State.user.avatarColor || '#38bdf8',
-        wins: State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 },
+        wins: State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 },
         losses: localLosses
       });
       if (res.ok && res.user) {
@@ -2192,13 +2246,13 @@ const App = {
       if (nickname.length < 3) return UI.toast('Nickname minimal 3 karakter!');
       const res = await API.call('register', { nickname, country, city });
       if (res.ok) {
-        State.user = { ...res.user, losses: res.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 } };
+        State.user = { ...res.user, losses: res.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 } };
       } else if (res.offline) {
         State.user = {
           userId: 'LOCAL-' + Date.now().toString(36), nickname, gmail: '', lastNickChange: 0,
           country, city, lat: 0, lng: 0, avatarColor: '#38bdf8',
-          wins: { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 },
-          losses: { dam: 0, ular: 0, ludo: 0, jenderal: 0, total: 0 }
+          wins: { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 },
+          losses: { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 }
         };
         UI.toast('Akun lokal dibuat. Otomatis tersimpan ke Database saat online.');
       } else {
@@ -2294,7 +2348,7 @@ const App = {
     },
   launchOfflineGame(game) {
     UI.closeModal('modalSetup');
-    const maxPlayers = Number(document.getElementById('setPlayers')?.value || (game === 'dam' ? 2 : 4));
+    const maxPlayers = Number(document.getElementById('setPlayers')?.value || (game === 'dam' || game === 'catur' ? 2 : 4));
     const cardCount = 15;
     State.roomCode = null; State.isHost = false; State.seatIndex = 0;
     // Masuk baru dari Lobby = selalu Game Pertama (Ronde 1)
@@ -2364,8 +2418,8 @@ startGame(game, opts = {}) {
     const isRankedPvP = Boolean(this.lastOpts.online && State.roomCode && State.roomPlayers.length >= 2);
 
     if (State.user && isRankedPvP) {
-      State.user.wins = State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, total: 0 };
-      State.user.losses = State.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, total: 0 };
+      State.user.wins = State.user.wins || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 };
+      State.user.losses = State.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 };
       if (isWin) {
         State.user.wins[game] = (State.user.wins[game] || 0) + 1;
         State.user.wins.total = (State.user.wins.total || 0) + 1;
@@ -2456,5 +2510,6 @@ document.addEventListener('DOMContentLoaded', () => App.init());
 <script src="./modules/ludo.js?v=4"></script>
 <script src="./modules/jenderal.js?v=3"></script>
 <script src="./modules/uno.js?v=2"></script>
+  <script src="./modules/catur.js?v=1"></script>
 </body>
 </html>
