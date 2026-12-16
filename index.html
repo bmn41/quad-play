@@ -1407,7 +1407,10 @@ const Net = {
         const myIdx = State.roomPlayers.findIndex(p => p.id === State.user?.userId);
         if (myIdx >= 0) State.seatIndex = myIdx;
         App.syncOnlinePlayerNames();
-      } else if (msg.type === 'ACTION' && State.isHost) {
+        } else if (msg.type === 'REQ_SYNC' && State.isHost) {
+     const snap = App.getOnlineSnapshot();
+     if (snap) conn.send({ type: 'STATE', ver: this.stateVer, payload: { ...snap, _acks: this._recentAckIds.slice(-20) } });
+   } else if (msg.type === 'ACTION' && State.isHost) {
         this.processIncomingAction(msg.actId, msg.payload);
       } else if (msg.type === 'STATE' && !State.isHost) {
         this.processIncomingState(msg.ver, msg.payload);
@@ -2374,6 +2377,10 @@ const App = {
           Net.forceResync(true);
         }
       });
+    },
+    goLobby() {
+      this.exitToLobby();
+    },
     async syncAllToDB() {
       if (!State.user || !navigator.onLine) return;
       const localLosses = State.user.losses || { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 };
@@ -2668,7 +2675,7 @@ document.addEventListener('DOMContentLoaded', () => App.init());
 <!-- MODUL GAME QUADPLAY -->
 <script src="./modules/dam.js?v=4"></script>
 <script src="./modules/ular.js?v=5"></script>
-<script src="./modules/ludo.js?v=4"></script>
+<script src="./modules/ludo.js?v=5"></script>
 <script src="./modules/jenderal.js?v=3"></script>
 <script src="./modules/uno.js?v=2"></script>
   <script src="./modules/catur.js?v=4"></script>
