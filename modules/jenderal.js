@@ -1543,5 +1543,42 @@ Object.assign(JenderalGame, {
 });
 /* QP_UPGRADE_V3_END */
 
+/* QP_TURBO_V4_START */
+Object.assign(JenderalGame, {
+  humanPlay() {
+    if (this.over || this.phase !== 'PLAY' || this._waitingNet) return;
+    const seat = this.mySeat();
+    if (this.isFinished(seat) || this.turn !== seat) return UI.toast('Tunggu giliranmu!');
+    const p = this.players[seat], chosen = p.hand.filter(c => this.selectedIds.includes(c.id));
+    if (!chosen.length) return UI.toast('Pilih kartu yang ingin dijatuhkan.');
+    if (this.mustPlayCardId && (chosen.length !== 1 || chosen[0].id !== this.mustPlayCardId)) { SFX.err(); return UI.toast(`⛔ Wajib membuka dengan ${this.fmtId(this.mustPlayCardId)}!`); }
+    const combo = this.classify(chosen);
+    if (!combo) return UI.toast('Kombinasi tidak sah!');
+    if (combo.type === 'JENDERAL' && p.ownsJoker) { SFX.err(); return UI.toast('⛔ Pemilik Joker tidak boleh menjatuhkan Kartu Jenderal!'); }
+    if (!this.canBeat(combo, this.tableCombo, p)) { SFX.err(); return UI.toast('⛔ Kartu tidak cukup kuat atau jenis tidak cocok!'); }
+    if (this.online && !State.isHost) {
+      // Optimistic card drop 0ms di layar Tamu
+      const ids = new Set(chosen.map(c => c.id));
+      p.hand = p.hand.filter(c => !ids.has(c.id));
+      this.tableCombo = combo;
+      this.tableHistory = [{ player: p.name, type: combo.type, cards: combo.cards.slice() }];
+      this.selectedIds = []; this.hintIds = []; this._activeRecType = '';
+      SFX.card();
+      this.setWaitNetLock(3800);
+      Net.broadcast({ type: 'ACTION', payload: { act: 'PLAY', seat, cardIds: chosen.map(c => c.id), turnSeq: this.turnSeq } });
+      return;
+    }
+    this.execPlay(seat, chosen, combo);
+  },
+
+  triggerAIIfNeeded() {
+    if (this.over || this.online) return;
+    if (!this.isFinished(this.turn) && this.players[this.turn]?.isAI) {
+      this._aiTimer = setTimeout(() => { if (!this.over) this.aiTurn(); }, 520);
+    }
+  }
+});
+/* QP_TURBO_V4_END */
+
 window.JenderalGame = JenderalGame;
 if (window.GameModules) GameModules.register('jenderal', JenderalGame);

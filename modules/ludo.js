@@ -2003,5 +2003,470 @@ Object.assign(LudoGame, {
 });
 /* QP_LUDO_MOVE_FIX_V3_END */
 
+/* QP_TURBO_V4_START */
+Object.assign(LudoGame, {
+  _queuedRemoteAct: null,
+  _pawnSpriteCache: {},
+  _lastIdleDraw: 0,
+
+  _injectTurboDiceCss() {
+    if (document.getElementById('ludoTurboCss')) return;
+    const st = document.createElement('style');
+    st.id = 'ludoTurboCss';
+    st.textContent = `
+      .ldice-cube3d{transition:transform .48s cubic-bezier(.16,.84,.28,1)!important}
+      .ldice-stage.bouncing .ldice-bounce{animation-duration:.48s!important}
+      .ldice-stage.bouncing .ldice-shadow{animation-duration:.48s!important}
+    `;
+    document.head.appendChild(st);
+  },
+
+  _origInitLudoTurbo: LudoGame.init,
+  init(opts = {}) {
+    this._queuedRemoteAct = null;
+    this._pendingSnap = null;
+    this._injectTurboDiceCss();
+    return this._origInitLudoTurbo.call(this, opts);
+  },
+
+  spinDice3D(val, animate = true) {
+    const faceTarget = { 1:{x:0,y:0}, 2:{x:0,y:-90}, 3:{x:90,y:0}, 4:{x:-90,y:0}, 5:{x:0,y:90}, 6:{x:0,y:180} }[val] || {x:0,y:180};
+    const stage = document.getElementById('ludoDiceStage'), cube = document.getElementById('ludoDiceCube');
+    if (!cube) return;
+    if (!animate) {
+      this._diceRot = { x: faceTarget.x - 14, y: faceTarget.y + 18, z: 0 };
+      cube.style.transition = 'none';
+      cube.style.transform = `rotateX(${this._diceRot.x}deg) rotateY(${this._diceRot.y}deg)`;
+      return;
+    }
+    const cx = Math.round(this._diceRot.x / 360) * 360, cy = Math.round(this._diceRot.y / 360) * 360;
+    const sx = (2 + Math.floor(Math.random() * 2)) * 360, sy = (2 + Math.floor(Math.random() * 2)) * 360;
+    this._diceRot = { x: cx + sx + faceTarget.x - 10 + Math.round((Math.random() - 0.5) * 10), y: cy + sy + faceTarget.y + 12 + Math.round((Math.random() - 0.5) * 10), z: 0 };
+    if (stage) { stage.classList.remove('bouncing'); void stage.offsetWidth; stage.classList.add('bouncing'); }
+    cube.style.transition = 'transform .48s cubic-bezier(.16,.84,.28,1)';
+    cube.style.transform = `rotateX(${this._diceRot.x}deg) rotateY(${this._diceRot.y}deg)`;
+  },
+
+  playDiceAudio() {
+    try {
+      const ctx = this._audioCtx || (this._audioCtx = new (window.AudioContext || window.webkitAudioContext)());
+      if (ctx.state === 'suspended') ctx.resume();
+      [0, 55, 115, 180, 260, 355, 440].forEach((ms, i, arr) => {
+        setTimeout(() => {
+          const now = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+          const isFinal = i === arr.length - 1;
+          o.type = isFinal ? 'triangle' : 'square';
+          const f = isFinal ? 195 : (250 + Math.random() * 250);
+          o.frequency.setValueAtTime(f, now);
+          o.frequency.exponentialRampToValueAtTime(isFinal ? 85 : f * 0.55, now + (isFinal ? 0.08 : 0.04));
+          g.gain.setValueAtTime(isFinal ? 0.15 : 0.06, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + (isFinal ? 0.085 : 0.045));
+          o.connect(g); g.connect(ctx.destination);
+          o.start(now); o.stop(now + (isFinal ? 0.09 : 0.05));
+        }, ms);
+      });
+    } catch (_) { SFX.dice(); }
+  },
+
+  getPawnSprite(pal, R, hi) {
+    const rInt = Math.max(8, Math.round(R));
+    const key = `${pal.hex}_${rInt}_${hi ? 1 : 0}`;
+    if (this._pawnSpriteCache[key]) return this._pawnSpriteCache[key];
+    const H = rInt * 2.48;
+    const cw = Math.ceil(rInt * 2.8);
+    const ch = Math.ceil(H + rInt * 1.4);
+    const ox = cw / 2;
+    const oy = ch - Math.ceil(rInt * 0.65);
+    const off = document.createElement('canvas');
+    off.width = cw; off.height = ch;
+    const ctx = off.getContext('2d');
+    ctx.translate(ox, oy);
+
+    const rimG = ctx.createLinearGradient(-rInt, 0, rInt, 0);
+    rimG.addColorStop(0.00, pal.dark); rimG.addColorStop(0.28, pal.light);
+    rimG.addColorStop(0.55, pal.hex); rimG.addColorStop(0.88, pal.dark); rimG.addColorStop(1.00, pal.mid);
+    ctx.fillStyle = rimG;
+    ctx.beginPath(); ctx.ellipse(0, 0, rInt, rInt * 0.42, 0, 0, Math.PI * 2); ctx.fill();
+
+    const topR = rInt * 0.34;
+    const bodyG = ctx.createLinearGradient(-rInt * 1.05, -H * 0.35, rInt * 0.95, 0);
+    bodyG.addColorStop(0.00, pal.dark); bodyG.addColorStop(0.16, pal.mid); bodyG.addColorStop(0.38, pal.hi);
+    bodyG.addColorStop(0.62, pal.hex); bodyG.addColorStop(0.86, pal.mid); bodyG.addColorStop(0.96, pal.dark);
+    bodyG.addColorStop(1.00, pal.light);
+    ctx.beginPath();
+    ctx.moveTo(-rInt, -1.2);
+    ctx.bezierCurveTo(-rInt * 0.92, -H * 0.28, -rInt * 0.52, -H * 0.58, -topR, -H + topR * 0.95);
+    ctx.bezierCurveTo(-topR * 0.85, -H - topR * 0.25, topR * 0.85, -H - topR * 0.25, topR, -H + topR * 0.95);
+    ctx.bezierCurveTo(rInt * 0.52, -H * 0.58, rInt * 0.92, -H * 0.28, rInt, -1.2);
+    ctx.ellipse(0, -1.2, rInt, rInt * 0.4, 0, 0, Math.PI, false);
+    ctx.closePath();
+    ctx.fillStyle = bodyG; ctx.fill();
+    ctx.strokeStyle = hi ? '#fef08a' : 'rgba(15,23,42,0.58)';
+    ctx.lineWidth = hi ? 2.5 : 1.5; ctx.lineJoin = 'round'; ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(-rInt * 0.52, -rInt * 0.1);
+    ctx.bezierCurveTo(-rInt * 0.45, -H * 0.34, -rInt * 0.28, -H * 0.62, -topR * 0.45, -H + topR * 1.1);
+    ctx.lineTo(-topR * 0.05, -H + topR * 1.15);
+    ctx.bezierCurveTo(-rInt * 0.14, -H * 0.58, -rInt * 0.18, -H * 0.30, -rInt * 0.18, -rInt * 0.05);
+    ctx.closePath();
+    const glossG = ctx.createLinearGradient(0, -H, 0, 0);
+    glossG.addColorStop(0, 'rgba(255,255,255,0.72)'); glossG.addColorStop(0.55, 'rgba(255,255,255,0.28)'); glossG.addColorStop(1, 'rgba(255,255,255,0.06)');
+    ctx.fillStyle = glossG; ctx.fill();
+
+    ctx.beginPath();
+    ctx.ellipse(-topR * 0.28, -H + topR * 0.52, topR * 0.32, topR * 0.2, -0.45, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fill();
+
+    ctx.beginPath();
+    ctx.ellipse(0, -1, rInt * 0.88, rInt * 0.32, 0, 0.25, Math.PI - 0.25);
+    ctx.strokeStyle = 'rgba(255,255,255,0.38)'; ctx.lineWidth = 1.6; ctx.stroke();
+
+    const sprite = { cv: off, ox, oy };
+    this._pawnSpriteCache[key] = sprite;
+    return sprite;
+  },
+
+  drawConePawn3D(ctx, x, y, pal, R, opts = {}) {
+    const lift = opts.lift || 0, sx = opts.scaleX || 1, sy = opts.scaleY || 1, tilt = opts.tilt || 0, hi = !!opts.hi, pulse = opts.pulse || 0;
+    ctx.save();
+    ctx.translate(x, y);
+    if (hi) {
+      const ringR = R * (1.28 + pulse * 0.22);
+      ctx.beginPath(); ctx.ellipse(0, 2, ringR, ringR * 0.58, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(253,224,71,${0.25 + pulse * 0.18})`; ctx.fill();
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.8; ctx.stroke();
+    }
+    const shScale = Math.max(0.55, 1 - lift * 0.012);
+    ctx.beginPath();
+    ctx.ellipse(-R * 0.36 - lift * 0.22, R * 0.2 + lift * 0.04, R * 1.25 * shScale, R * 0.5 * shScale, -0.18, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.12, 0.32 - lift * 0.005)})`; ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(0, 2.5, R * 1.02 * shScale, R * 0.42 * shScale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.18, 0.55 - lift * 0.012)})`; ctx.fill();
+
+    ctx.translate(0, -lift);
+    if (tilt) ctx.rotate(tilt);
+    if (sx !== 1 || sy !== 1) ctx.scale(sx, sy);
+
+    const sp = this.getPawnSprite(pal, R, hi);
+    ctx.drawImage(sp.cv, -sp.ox, -sp.oy);
+    ctx.restore();
+  },
+
+  /* --- HEMAT CPU HP: IDLE LOOP HANYA ~18 FPS & HANYA SAAT GILIRAN SENDIRI --- */
+  startIdleLoop() {
+    cancelAnimationFrame(this._idleRaf);
+    const isMyTurn = this.online ? (this.turn === this.mySeatIndex()) : !this.players[this.turn]?.isAI;
+    if (!isMyTurn) return;
+    this._lastIdleDraw = 0;
+    const tick = (now) => {
+      if (!this.awaitingMove || this.animating || this.over) return;
+      if ((now - this._lastIdleDraw) >= 55) {
+        this._lastIdleDraw = now;
+        this.draw();
+      }
+      this._idleRaf = requestAnimationFrame(tick);
+    };
+    this._idleRaf = requestAnimationFrame(tick);
+  },
+
+  /* --- HAPUS fitBoard() DARI draw() AGAR TIDAK MEMICU LAYOUT REFLOW 60x/DETIK --- */
+  draw() {
+    const cv = document.getElementById('ludoCanvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), W = cv.width;
+    this.buildBoardCache(W);
+    ctx.drawImage(this._boardCache, 0, 0);
+    this.drawPlayerLabels(ctx, W);
+
+    const now = performance.now();
+    for (const fx of this._fx) {
+      const t = Math.min(1, (now - fx.start) / fx.dur);
+      ctx.save(); ctx.globalAlpha = 1 - t;
+      ctx.beginPath(); ctx.ellipse(fx.x, fx.y + 2, 9 + t * fx.maxR, (9 + t * fx.maxR) * 0.55, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = fx.color; ctx.lineWidth = 4.2 * (1 - t); ctx.stroke(); ctx.restore();
+    }
+
+    const palList = this.palette();
+    const activeValids = (this.awaitingMove && !this.animating && !this.over)
+      ? this.validTokens(this.players[this.turn], this.dice) : [];
+    const items = this.computeRenderedPositions(W);
+
+    items.sort((a, b) => {
+      if (a.moving !== b.moving) return a.moving ? 1 : -1;
+      const ha = (a.pi === this.turn && activeValids.includes(a.ti)) ? 1 : 0;
+      const hb = (b.pi === this.turn && activeValids.includes(b.ti)) ? 1 : 0;
+      if (Math.abs(a.y - b.y) > 2) return a.y - b.y;
+      return ha - hb;
+    });
+
+    const baseRad = (this.boardType === 'classic4' ? 0.0195 : 0.0162) * W;
+    const pulse = (Math.sin(now / 170) + 1) * 0.5;
+    for (const it of items) {
+      const p = this.players[it.pi];
+      const pal = palList[p.sector] || palList[0];
+      const hi = !it.moving && it.pi === this.turn && activeValids.includes(it.ti);
+      const rad = (it.count > 1 ? baseRad * 0.82 : baseRad) * (hi ? 1.07 : 1);
+      const idleLift = hi ? pulse * (W * 0.0075) : 0;
+      this.drawConePawn3D(ctx, it.x, it.y, pal, rad, {
+        lift: it.lift + idleLift, scaleX: it.scaleX, scaleY: it.scaleY, tilt: it.tilt, hi, pulse
+      });
+    }
+  },
+
+  handleRemoteAction(p) {
+    if (!p || this.over) return;
+    // Jika Host masih di milidetik akhir animasi, antrekan aksi teman agar tidak pernah hilang!
+    if (this.animating || this.rolling) {
+      this._queuedRemoteAct = p;
+      return;
+    }
+    if (typeof p.seat === 'number' && p.seat !== this.turn) return;
+    if (typeof p.turnSeq === 'number' && p.turnSeq !== this.turnSeq) return;
+    if (p.act === 'ROLL' && !this.awaitingMove) this.execRoll();
+    else if (p.act === 'MOVE' && typeof p.ti === 'number' && this.awaitingMove) {
+      const valids = this.validTokens(this.players[this.turn], this.dice);
+      if (valids.includes(p.ti)) this.execMove(p.ti);
+    }
+  },
+
+  execRoll() {
+    if (this.rolling || this.animating || this.awaitingMove || this.over) return;
+    this.rolling = true;
+    this.turnSeq++;
+    const val = 1 + Math.floor(Math.random() * 6);
+    this.dice = val;
+    this._lastRollId++;
+    this._lastRoll = { id: this._lastRollId, pi: this.turn, val };
+
+    // Kirim segera lewat P2P agar dadu berputar bersamaan di semua HP
+    this.syncIfHost();
+    this.playDiceAudio();
+    this.spinDice3D(val, true);
+    this.updateHud();
+
+    clearTimeout(this._rollTimer);
+    this._rollTimer = setTimeout(() => {
+      this.rolling = false;
+      if (this.over) return;
+      const p = this.players[this.turn];
+      const valids = this.validTokens(p, this.dice);
+      if (!valids.length) {
+        UI.toast(`${p.name} dapat ${this.dice} — belum ada bidak bisa jalan.`);
+        this.nextTurn(false);
+        return;
+      }
+      // Jika cuma 1 bidak yang sah: langsung gerakkan dalam 140ms (hemat 1 ronde jaringan!)
+      if (valids.length === 1) {
+        this.awaitingMove = true;
+        this._aiTimer = setTimeout(() => { if (!this.over && this.awaitingMove) this.execMove(valids[0]); }, 140);
+        return;
+      }
+      this.awaitingMove = true;
+      this.startIdleLoop();
+      this.draw();
+      this.updateHud();
+      this.syncIfHost();
+
+      if (!this.online && p.isAI) {
+        this._aiTimer = setTimeout(() => { if (!this.over) this.aiChoose(valids); }, 280);
+      }
+    }, 520);
+  },
+
+  animateToken(pi, ti, fromStep, toStep, eatenList, onDone) {
+    cancelAnimationFrame(this._raf);
+    cancelAnimationFrame(this._idleRaf);
+    const W = this.boardSize();
+    const p = this.players[pi];
+    if (!p) { onDone?.(); return; }
+    const pts = [];
+    if (fromStep === -1) {
+      pts.push(this.viewStepXY(p.sector, -1, ti, W));
+      pts.push(this.viewStepXY(p.sector, 0, ti, W));
+    } else {
+      for (let s = fromStep; s <= toStep; s++) pts.push(this.viewStepXY(p.sector, s, ti, W));
+    }
+    if (pts.length < 2) { this._animState = null; this.animating = false; onDone?.(); this.draw(); return; }
+
+    this.animating = true;
+    const isExitBase = fromStep === -1;
+    const stepMs = isExitBase ? 230 : 120;
+    let seg = 0, t0 = performance.now(), flyStarted = false;
+    const scaleW = W / 760, endXY = pts[pts.length - 1].slice();
+
+    const run = (now) => {
+      if (this._flyBacks.length) {
+        const stillFlying = [];
+        for (const fb of this._flyBacks) {
+          const ft = Math.min(1, (now - fb.start) / fb.dur);
+          const ease = ft < 0.5 ? 2 * ft * ft : 1 - Math.pow(-2 * ft + 2, 2) / 2;
+          fb.xy = [fb.from[0] + (fb.to[0] - fb.from[0]) * ease, fb.from[1] + (fb.to[1] - fb.from[1]) * ease];
+          fb.lift = Math.sin(ft * Math.PI) * (50 * scaleW);
+          fb.tilt = (1 - ft) * Math.sin(ft * Math.PI * 3) * 0.3;
+          fb.scaleX = 1 - Math.sin(ft * Math.PI) * 0.08;
+          fb.scaleY = 1 + Math.sin(ft * Math.PI) * 0.1;
+          if (ft < 1) stillFlying.push(fb);
+          else {
+            if (this.players[fb.pi]) this.players[fb.pi].tokens[fb.ti] = -1;
+            this.spawnRipple(fb.to[0], fb.to[1], '#fb7185', 26 * scaleW, 220);
+          }
+        }
+        this._flyBacks = stillFlying;
+      }
+
+      if (seg < pts.length - 1) {
+        const p0 = pts[seg], p1 = pts[seg + 1];
+        const t = Math.min(1, (now - t0) / stepMs);
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        const dx = p1[0] - p0[0];
+        const lift = Math.sin(t * Math.PI) * ((isExitBase ? 36 : 20) * scaleW);
+        let scaleX = 1, scaleY = 1;
+        if (t < 0.18) { const k = t / 0.18; scaleX = 1 - 0.08 * k; scaleY = 1 + 0.12 * k; }
+        else if (t > 0.82) { const k = (t - 0.82) / 0.18; scaleX = 1 + 0.15 * Math.sin(k * Math.PI); scaleY = 1 - 0.13 * Math.sin(k * Math.PI); }
+        else { scaleX = 0.94; scaleY = 1.07; }
+        const tilt = Math.max(-0.2, Math.min(0.2, dx * 0.004)) * Math.sin(t * Math.PI);
+
+        this._animState = { pi, ti, xy: [p0[0] + (p1[0] - p0[0]) * ease, p0[1] + (p1[1] - p0[1]) * ease], lift, scaleX, scaleY, tilt };
+        if (t >= 1) {
+          this.spawnRipple(p1[0], p1[1], p.color, (isExitBase ? 30 : 20) * scaleW, 200);
+          this.playPawnTap(0.95 + seg * 0.06);
+          seg++; t0 = now;
+          if (seg >= pts.length - 1) {
+            this._animState = { pi, ti, xy: endXY.slice(), lift: 0, scaleX: 1, scaleY: 1, tilt: 0 };
+          }
+        }
+      } else {
+        this._animState = { pi, ti, xy: endXY.slice(), lift: 0, scaleX: 1, scaleY: 1, tilt: 0 };
+        if (!flyStarted && Array.isArray(eatenList) && eatenList.length) {
+          flyStarted = true;
+          this.spawnRipple(endXY[0], endXY[1], '#f43f5e', 42 * scaleW, 300);
+          SFX.capture();
+          for (const e of eatenList) {
+            const ep = this.players[e.pi]; if (!ep) continue;
+            this._flyBacks.push({
+              pi: e.pi, ti: e.ti, from: endXY.slice(), to: this.toViewXY(this.yardSlotXY(ep.sector, e.ti, W), W),
+              xy: endXY.slice(), lift: 0, scaleX: 1, scaleY: 1, tilt: 0, start: now, dur: 340
+            });
+          }
+        }
+      }
+
+      this._fx = this._fx.filter(f => (now - f.start) < f.dur);
+      this.draw();
+
+      // Jangan tunggu efek riak selesai untuk membuka giliran berikutnya!
+      if (seg < pts.length - 1 || this._flyBacks.length > 0) {
+        this._raf = requestAnimationFrame(run);
+      } else {
+        this._fx = [];
+        this.animating = false;
+        if (onDone) onDone();
+        this._animState = null;
+        this.draw();
+        if (this._pendingSnap) {
+          const ns = this._pendingSnap; this._pendingSnap = null; this.applySnapshot(ns);
+        }
+        if (this._queuedRemoteAct && State.isHost) {
+          const qa = this._queuedRemoteAct; this._queuedRemoteAct = null; this.handleRemoteAction(qa);
+        }
+      }
+    };
+    this._raf = requestAnimationFrame(run);
+  },
+
+  /* --- PARALLEL ANIMATION: HOST KIRIM STATE SEBELUM ANIMASI SELESAI AGAR TEMAN GERAK BERSAMAAN --- */
+  execMove(ti) {
+    const pi = this.turn, p = this.players[pi];
+    const fromSt = p.tokens[ti], toSt = fromSt === -1 ? 0 : fromSt + this.dice;
+    this.awaitingMove = false;
+    cancelAnimationFrame(this._idleRaf);
+
+    const eaten = [];
+    if (toSt >= 0 && toSt <= this.homeEntryStep) {
+      const gIdx = (p.sector * 13 + 8 + toSt) % this.trackLen;
+      if (!this.safeGlobals.includes(gIdx)) {
+        this.players.forEach((op, oi) => {
+          if (oi === pi) return;
+          op.tokens.forEach((ost, oti) => {
+            if (ost >= 0 && ost <= this.homeEntryStep) {
+              const og = (op.sector * 13 + 8 + ost) % this.trackLen;
+              if (og === gIdx) eaten.push({ pi: oi, ti: oti, fromSt: ost });
+            }
+          });
+        });
+      }
+    }
+
+    let bonus = this.dice === 6 || toSt === this.finishStep || eaten.length > 0;
+    const postPlayers = this.players.map((pl, idx) => {
+      const tks = pl.tokens.slice();
+      if (idx === pi) tks[ti] = toSt;
+      eaten.forEach(e => { if (e.pi === idx) tks[e.ti] = -1; });
+      return { ...pl, tokens: tks };
+    });
+    const isWin = postPlayers[pi].tokens.every(t => t === this.finishStep);
+    const nextTurn = (bonus || isWin) ? pi : ((pi + 1) % this.players.length);
+
+    this.turnSeq++;
+    this._lastMoveId++;
+    this._lastMove = { id: this._lastMoveId, pi, ti, fromSt, toSt, dice: this.dice, eaten };
+
+    // Broadcast SEKARANG agar teman mulai melompat bersamaan dengan Host (0 detik tunggu!)
+    if (this.online && State.isHost && !isWin) {
+      Net.broadcast({
+        type: 'STATE',
+        payload: {
+          boardType: this.boardType,
+          players: postPlayers,
+          turn: nextTurn,
+          turnSeq: this.turnSeq,
+          dice: this.dice,
+          rolling: false,
+          awaitingMove: false,
+          over: false,
+          lastRoll: this._lastRoll,
+          lastMove: this._lastMove
+        }
+      });
+    }
+
+    this.animateToken(pi, ti, fromSt, toSt, eaten, () => {
+      p.tokens[ti] = toSt;
+      if (toSt === this.finishStep) { UI.toast(`⭐ Bidak ${p.name} masuk FINISH!`); SFX.capture(); }
+      if (eaten.length) {
+        eaten.forEach(e => { if (this.players[e.pi]) this.players[e.pi].tokens[e.ti] = -1; });
+        UI.toast(`💥 ${p.name} memulangkan bidak lawan ke base!`);
+      }
+      if (isWin) {
+        this.over = true; this.turnSeq++; this.draw(); this.updateHud(); this.syncIfHost();
+        const sorted = this.players.map((pl, idx) => ({
+          seat: idx, name: pl.name,
+          fin: pl.tokens.filter(t => t === this.finishStep).length,
+          prog: pl.tokens.reduce((s, t) => s + (t < 0 ? 0 : t + 1), 0)
+        })).sort((a, b) => (b.fin - a.fin) || (b.prog - a.prog) || (a.seat === pi ? -1 : 1));
+        const rankings = sorted.map((x, i) => ({ seat: x.seat, name: x.name, rank: i + 1, detail: `${x.fin}/4 bidak Finish` }));
+        App.declareWinner('ludo', pi, `👑 ${p.name} Menang Ludo!`, false, rankings);
+        return;
+      }
+      this.turn = nextTurn;
+      this.updateHud();
+      if (!this.over && !this.online && this.players[this.turn].isAI) {
+        this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 380);
+      }
+    });
+  },
+
+  nextTurn(bonus) {
+    if (!bonus) this.turn = (this.turn + 1) % this.players.length;
+    this.turnSeq++;
+    this.draw(); this.updateHud(); this.syncIfHost();
+    if (!this.over && !this.online && this.players[this.turn].isAI) {
+      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 380);
+    }
+  }
+});
+/* QP_TURBO_V4_END */
+
 window.LudoGame = LudoGame;
 if (window.GameModules) GameModules.register('ludo', LudoGame);

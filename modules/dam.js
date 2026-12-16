@@ -1516,5 +1516,144 @@ Object.assign(DamGame, {
 });
 /* QP_UPGRADE_V2_END */
 
+/* QP_TURBO_V4_START */
+Object.assign(DamGame, {
+  _optMoveSig: '',
+
+  triggerMoveAnim(m, pieceVal, burnedCells = []) {
+    const now = performance.now();
+    this._anim = { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, val: pieceVal, isCap: !!m.cap, start: now, dur: m.cap ? 175 : 125 };
+    if (m.cap) this._fx.push({ r: m.cap[0], c: m.cap[1], color: '#fb7185', start: now, dur: 280 });
+    burnedCells.forEach(([br, bc]) => this._fx.push({ r: br, c: bc, color: '#f97316', start: now, dur: 320 }));
+    this.startFxLoop();
+  },
+
+  onClick(e) {
+    if (this.over || this._waitingNet) return;
+    if (!this.online && this.turn === -1) return;
+    if (this.online && State.roomPlayers.length < 2) return UI.toast('⏳ Menunggu teman masuk Room...');
+    if (this.online && this.turn !== this.mySide()) return UI.toast('Tunggu giliranmu!');
+    const cv = document.getElementById('damCanvas'), rect = cv.getBoundingClientRect(), W = cv.width;
+    const x = (e.clientX - rect.left) * (W / rect.width), y = (e.clientY - rect.top) * (W / rect.height);
+    let bestR = -1, bestC = -1, bestD = W * 0.085;
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const [px, py] = this.boardPoint(r, c, W);
+      const d = Math.hypot(x - px, y - py);
+      if (d < bestD) { bestD = d; bestR = r; bestC = c; }
+    }
+    if (bestR < 0) return;
+    const r = bestR, c = bestC;
+    const chosen = this.validMoves.find(m => m.tr === r && m.tc === c);
+    if (chosen) {
+      if (this.online && !State.isHost) {
+        // Optimistic move 0ms di layar Tamu (rasa secepat lawan AI!)
+        const pVal = this.board[chosen.fr][chosen.fc];
+        this.board[chosen.fr][chosen.fc] = 0;
+        if (chosen.cap) { this.board[chosen.cap[0]][chosen.cap[1]] = 0; SFX.capture(); } else SFX.move();
+        const finalV = (pVal === -1 && chosen.tr === 4) ? -2 : pVal;
+        this.board[chosen.tr][chosen.tc] = finalV;
+        this._optMoveSig = `${chosen.fr}_${chosen.fc}_${chosen.tr}_${chosen.tc}`;
+        this.selected = null; this.validMoves = [];
+        this.triggerMoveAnim(chosen, finalV, []);
+        this.setWaitNetLock(3800);
+        Net.broadcast({ type: 'ACTION', payload: { ...chosen, seat: State.seatIndex, turnSeq: this.turnSeq } });
+        return;
+      }
+      this.execMove(chosen); return;
+    }
+    if (this.chainPiece) {
+      if (r === this.chainPiece[0] && c === this.chainPiece[1]) this.requestFinishChain();
+      return;
+    }
+    if (this.board[r][c] * this.turn > 0) {
+      this.selected = [r, c]; this.validMoves = this.getMovesFor(this.board, r, c, false, false);
+      SFX.click(); this.draw();
+    }
+  },
+
+  finishChain() {
+    clearTimeout(this._aiTimer);
+    this.chainPiece = null; this.selected = null; this.validMoves = [];
+    const btn = document.getElementById('damStopChainBtn'); if (btn) btn.style.display = 'none';
+    this.turn = -this.turn; this.turnSeq++;
+    this.checkWin(); this.draw(); this.updateHud(); this.syncIfHost();
+    if (!this.over && !this.online && this.turn === -1) this._aiTimer = setTimeout(() => { if (!this.over) this.aiMove(); }, 220);
+  },
+
+  draw() {
+    const cv = document.getElementById('damCanvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), W = cv.width;
+    this.buildBoardCache(W);
+    ctx.drawImage(this._boardCache, 0, 0);
+
+    if (this.selected && this.validMoves.length) {
+      const [sx, sy] = this.boardPoint(this.selected[0], this.selected[1], W);
+      for (const m of this.validMoves) {
+        const [tx, ty] = this.boardPoint(m.tr, m.tc, W);
+        ctx.save(); ctx.setLineDash([10, 8]);
+        ctx.strokeStyle = m.cap ? 'rgba(251,113,133,0.9)' : 'rgba(56,189,248,0.85)'; ctx.lineWidth = 4.5;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx, ty); ctx.stroke(); ctx.restore();
+        ctx.beginPath(); ctx.arc(tx, ty, W * 0.04, 0, Math.PI * 2);
+        ctx.fillStyle = m.cap ? 'rgba(244,63,94,0.38)' : 'rgba(56,189,248,0.34)'; ctx.fill();
+        ctx.strokeStyle = m.cap ? '#fb7185' : '#38bdf8'; ctx.lineWidth = 4; ctx.stroke();
+      }
+    }
+
+    const now = performance.now();
+    for (const fx of this._fx) {
+      const t = Math.min(1, (now - fx.start) / fx.dur), [fxX, fxY] = this.boardPoint(fx.r, fx.c, W);
+      ctx.save(); ctx.globalAlpha = 1 - t;
+      ctx.beginPath(); ctx.arc(fxX, fxY, 20 + t * 46, 0, Math.PI * 2);
+      ctx.strokeStyle = fx.color; ctx.lineWidth = 6 * (1 - t); ctx.stroke(); ctx.restore();
+    }
+
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const v = this.board[r][c]; if (!v) continue;
+      if (this._anim && this._anim.tr === r && this._anim.tc === c) continue;
+      const [x, y] = this.boardPoint(r, c, W);
+      this.drawPiece3D(ctx, x, y, v, this.selected && this.selected[0] === r && this.selected[1] === c, 0);
+    }
+
+    if (this._anim) {
+      const t = Math.min(1, (now - this._anim.start) / this._anim.dur);
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      const [x1, y1] = this.boardPoint(this._anim.fr, this._anim.fc, W);
+      const [x2, y2] = this.boardPoint(this._anim.tr, this._anim.tc, W);
+      const lift = Math.sin(t * Math.PI) * (this._anim.isCap ? 38 : 16);
+      const sx = t > 0.8 ? 1 + 0.14 * Math.sin(((t - 0.8) / 0.2) * Math.PI) : 0.95;
+      const sy = t > 0.8 ? 1 - 0.12 * Math.sin(((t - 0.8) / 0.2) * Math.PI) : 1.06;
+      this.drawPiece3D(ctx, x1 + (x2 - x1) * ease, y1 + (y2 - y1) * ease, this._anim.val, false, lift, sx, sy);
+    }
+  },
+
+  applySnapshot(s) {
+    if (!s) return;
+    this._waitingNet = false; clearTimeout(this._netUnlockTimer);
+    this.board = s.board; this.turn = s.turn; this.turnSeq = Number(s.turnSeq || this.turnSeq); this.over = s.over;
+    if (s.colors) this.colors = { ...this.colors, ...s.colors };
+    if (s.lastMove && s.lastMove.id && s.lastMove.id !== this._lastMoveId) {
+      this._lastMoveId = s.lastMove.id; this._lastMove = s.lastMove;
+      const sig = `${s.lastMove.fr}_${s.lastMove.fc}_${s.lastMove.tr}_${s.lastMove.tc}`;
+      if (sig === this._optMoveSig) {
+        this._optMoveSig = '';
+      } else {
+        this.triggerMoveAnim(s.lastMove, s.lastMove.val, s.lastMove.burned || []);
+      }
+    }
+    this.chainPiece = s.chainPiece || null;
+    const btn = document.getElementById('damStopChainBtn');
+    if (this.chainPiece && this.turn === this.mySide()) {
+      this.selected = this.chainPiece;
+      this.validMoves = this.getMovesFor(this.board, this.chainPiece[0], this.chainPiece[1], true, true);
+      if (btn) btn.style.display = 'inline-flex';
+    } else {
+      this.selected = null; this.validMoves = [];
+      if (btn) btn.style.display = 'none';
+    }
+    this.renderColorPicker(); this.draw(); this.updateHud();
+  }
+});
+/* QP_TURBO_V4_END */
+
 window.DamGame = DamGame;
 if (window.GameModules) GameModules.register('dam', DamGame);

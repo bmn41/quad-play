@@ -1476,5 +1476,272 @@ Object.assign(SnakeGame, {
 });
 /* QP_UPGRADE_V2_END */
 
+/* QP_TURBO_V4_START */
+Object.assign(SnakeGame, {
+  _queuedRemoteAct: null,
+  _pendingSnap: null,
+
+  _injectTurboUlarCss() {
+    if (document.getElementById('ularTurboCss')) return;
+    const st = document.createElement('style');
+    st.id = 'ularTurboCss';
+    st.textContent = `
+      .udice-cube3d{transition:transform .48s cubic-bezier(.16,.84,.28,1)!important}
+      .udice-stage.bouncing .udice-bounce{animation-duration:.48s!important}
+      .udice-stage.bouncing .udice-shadow{animation-duration:.48s!important}
+    `;
+    document.head.appendChild(st);
+  },
+
+  _origInitUlarTurbo: SnakeGame.init,
+  init(opts = {}) {
+    this._queuedRemoteAct = null;
+    this._pendingSnap = null;
+    this._injectTurboUlarCss();
+    return this._origInitUlarTurbo.call(this, opts);
+  },
+
+  spinDice3D(val, animate = true) {
+    const faceTarget = { 1:{x:0,y:0}, 2:{x:0,y:-90}, 3:{x:90,y:0}, 4:{x:-90,y:0}, 5:{x:0,y:90}, 6:{x:0,y:180} }[val] || {x:0,y:0};
+    const stage = document.getElementById('ularDiceStage'), cube = document.getElementById('ularDiceCube');
+    if (!cube) return;
+    if (!animate) {
+      this._diceRot = { x: faceTarget.x - 14, y: faceTarget.y + 18, z: 0 };
+      cube.style.transition = 'none';
+      cube.style.transform = `rotateX(${this._diceRot.x}deg) rotateY(${this._diceRot.y}deg)`;
+      return;
+    }
+    const cx = Math.round(this._diceRot.x / 360) * 360, cy = Math.round(this._diceRot.y / 360) * 360;
+    const sx = (2 + Math.floor(Math.random() * 2)) * 360, sy = (2 + Math.floor(Math.random() * 2)) * 360;
+    this._diceRot = { x: cx + sx + faceTarget.x - 10 + Math.round((Math.random() - 0.5) * 10), y: cy + sy + faceTarget.y + 12 + Math.round((Math.random() - 0.5) * 10), z: 0 };
+    if (stage) { stage.classList.remove('bouncing'); void stage.offsetWidth; stage.classList.add('bouncing'); }
+    cube.style.transition = 'transform .48s cubic-bezier(.16,.84,.28,1)';
+    cube.style.transform = `rotateX(${this._diceRot.x}deg) rotateY(${this._diceRot.y}deg)`;
+  },
+
+  handleRemoteAction(p) {
+    if (!p || this.over) return;
+    if (this.rolling || this.animating) { this._queuedRemoteAct = p; return; }
+    if (typeof p.seat === 'number' && p.seat !== this.turn) return;
+    if (typeof p.turnSeq === 'number' && p.turnSeq !== this.turnSeq) return;
+    this.execRoll(!!p.tactical);
+  },
+
+  execRoll(tactical) {
+    if (this.rolling || this.animating || this.over) return;
+    this.rolling = true;
+    this.turnSeq++;
+    const p = this.players[this.turn];
+    let val = 1 + Math.floor(Math.random() * 6);
+    if (tactical && p.reroll > 0) {
+      p.reroll--;
+      const alt = 1 + Math.floor(Math.random() * 6);
+      const score = v => { const t = p.pos + v; return this.LADDERS[t] ? 100 : (this.SNAKES[t] ? -50 : v); };
+      val = score(alt) > score(val) ? alt : val;
+    }
+    this.dice = val;
+    this._lastRollId++;
+    this._lastRoll = { id: this._lastRollId, pi: this.turn, val };
+    this.syncIfHost();
+    this.playDiceAudio();
+    this.spinDice3D(val, true);
+    this.updateHud();
+
+    clearTimeout(this._aiTimer);
+    this._aiTimer = setTimeout(() => {
+      this.rolling = false;
+      if (!this.over) this.movePlayer(val);
+    }, 520);
+  },
+
+  buildWaypoints(startPos, val, W) {
+    const waypoints = [{ xy: this.cellXY(startPos, W) }];
+    let cur = startPos, dir = 1;
+    for (let s = 0; s < val; s++) {
+      if (cur === 100) dir = -1;
+      cur += dir;
+      waypoints.push({ xy: this.cellXY(cur, W), hop: true, dur: 125, sfx: 'move' });
+    }
+    let finalPos = cur, special = '';
+    if (this.LADDERS[cur]) {
+      finalPos = this.LADDERS[cur]; special = 'ladder';
+      waypoints.push({ xy: this.cellXY(finalPos, W), hop: false, dur: 400, sfx: 'ladder' });
+    } else if (this.SNAKES[cur]) {
+      finalPos = this.SNAKES[cur]; special = 'snake';
+      const sIdx = Math.max(0, Object.keys(this.SNAKES).indexOf(String(cur)));
+      for (let k = 1; k <= 8; k++) {
+        waypoints.push({ xy: this.snakePoint(cur, finalPos, k / 8, W, sIdx), hop: false, dur: 65, sfx: k === 1 ? 'snake' : '' });
+      }
+    }
+    return { waypoints, finalPos, midPos: cur, special };
+  },
+
+  animatePath(pIdx, waypoints, onDone) {
+    cancelAnimationFrame(this._raf);
+    const W = this.boardSize();
+    if (!Array.isArray(waypoints) || waypoints.length < 2) { this.animating = false; this.draw(); onDone?.(); return; }
+    this.animating = true;
+    let seg = 0, segStart = performance.now();
+    const pColor = this.players[pIdx]?.color || '#38bdf8';
+    const run = (now) => {
+      if (seg >= waypoints.length - 1) {
+        const last = waypoints[waypoints.length - 1];
+        this._visXY[pIdx] = (last && Array.isArray(last.xy)) ? last.xy.slice() : this.cellXY(this.players[pIdx]?.pos || 1, W);
+        this._pawnState[pIdx] = { lift: 0, sx: 1, sy: 1 };
+        this._fx = [];
+        this.animating = false;
+        if (onDone) onDone();
+        this.draw();
+        if (this._pendingSnap) { const ns = this._pendingSnap; this._pendingSnap = null; this.applySnapshot(ns); }
+        if (this._queuedRemoteAct && State.isHost) { const qa = this._queuedRemoteAct; this._queuedRemoteAct = null; this.handleRemoteAction(qa); }
+        return;
+      }
+      const p0 = waypoints[seg], p1 = waypoints[seg + 1], dur = p1.dur || 125;
+      const t = Math.min(1, (now - segStart) / dur);
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      const lift = p1.hop ? Math.sin(t * Math.PI) * 22 : 0;
+      let sx = 1, sy = 1;
+      if (p1.hop) {
+        if (t > 0.82) { const k = (t - 0.82) / 0.18; sx = 1 + 0.15 * Math.sin(k * Math.PI); sy = 1 - 0.13 * Math.sin(k * Math.PI); }
+        else { sx = 0.94; sy = 1.07; }
+      }
+      this._visXY[pIdx] = [p0.xy[0] + (p1.xy[0] - p0.xy[0]) * ease, p0.xy[1] + (p1.xy[1] - p0.xy[1]) * ease];
+      this._pawnState[pIdx] = { lift, sx, sy };
+      if (t >= 1) {
+        this._fx.push({ x: p1.xy[0], y: p1.xy[1], color: p1.sfx === 'snake' ? '#fb7185' : (p1.sfx === 'ladder' ? '#fde047' : pColor), maxR: p1.hop ? 22 : 34, start: now, dur: 200 });
+        if (p1.sfx === 'move') this.playPawnTap(0.95 + seg * 0.05);
+        else if (p1.sfx === 'ladder') SFX.capture();
+        else if (p1.sfx === 'snake') SFX.err();
+        seg++; segStart = now;
+      }
+      this._fx = this._fx.filter(f => (now - f.start) < f.dur);
+      this.draw();
+      this._raf = requestAnimationFrame(run);
+    };
+    this._raf = requestAnimationFrame(run);
+  },
+
+  movePlayer(val) {
+    const pIdx = this.turn, p = this.players[pIdx], W = this.boardSize();
+    const startPos = p.pos;
+    const { waypoints, finalPos, midPos, special } = this.buildWaypoints(startPos, val, W);
+    const specialMsg = special === 'ladder' ? `🪜 ${p.name} naik tangga ${midPos} → ${finalPos}!` : (special === 'snake' ? `🐍 ${p.name} meluncur ular ${midPos} → ${finalPos}!` : '');
+    const isWin = finalPos === 100;
+    const nextTurn = (val === 6 || isWin) ? pIdx : ((pIdx + 1) % this.players.length);
+
+    this.turnSeq++;
+    this._lastMoveId++;
+    this._lastMove = { id: this._lastMoveId, pi: pIdx, fromPos: startPos, val, toPos: finalPos };
+    p.pos = finalPos;
+
+    // Parallel broadcast: kirim segera sebelum animasi lompat selesai
+    if (this.online && State.isHost && !isWin) {
+      Net.broadcast({
+        type: 'STATE',
+        payload: {
+          players: this.players, turn: nextTurn, turnSeq: this.turnSeq,
+          dice: this.dice, rolling: false, over: false,
+          lastRoll: this._lastRoll, lastMove: this._lastMove
+        }
+      });
+    }
+
+    this.animatePath(pIdx, waypoints, () => {
+      if (specialMsg) UI.toast(specialMsg);
+      if (isWin) {
+        this.over = true; this.turnSeq++; this.draw(); this.updateHud(); this.syncIfHost();
+        const sorted = this.players.map((pl, idx) => ({ seat: idx, name: pl.name, pos: pl.pos }))
+          .sort((a, b) => (b.pos - a.pos) || (a.seat === pIdx ? -1 : 1));
+        const rankings = sorted.map((x, i) => ({ seat: x.seat, name: x.name, rank: i + 1, detail: x.pos === 100 ? 'Mencapai Petak 100 🏆' : `Petak ${x.pos}` }));
+        App.declareWinner('ular', pIdx, `🏆 ${p.name} Menang Ular Tangga 3D!`, false, rankings);
+        return;
+      }
+      if (val === 6) UI.toast(`🎲 ${p.name} dapat 6! Bonus kocok lagi!`);
+      this.turn = nextTurn;
+      this.updateHud();
+      if (!this.over && !this.online && this.players[this.turn].isAI) {
+        this._aiTimer = setTimeout(() => {
+          if (this.over) return;
+          const ai = this.players[this.turn];
+          this.execRoll((State.aiLevel === 'sulit' || State.aiLevel === 'extrim') && ai.reroll > 0 && Math.random() < 0.45);
+        }, 420);
+      }
+    });
+  },
+
+  draw() {
+    const cv = document.getElementById('snakeCanvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), W = cv.width;
+    this.buildBoardCache(W);
+    ctx.drawImage(this._boardCache, 0, 0);
+
+    const now = performance.now();
+    for (const fx of this._fx) {
+      const t = Math.min(1, (now - fx.start) / fx.dur);
+      ctx.save(); ctx.globalAlpha = 1 - t;
+      ctx.beginPath(); ctx.ellipse(fx.x, fx.y + 2, 8 + t * fx.maxR, (8 + t * fx.maxR) * 0.55, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = fx.color; ctx.lineWidth = 4 * (1 - t); ctx.stroke(); ctx.restore();
+    }
+
+    const items = this.players.map((p, idx) => {
+      const raw = this._visXY[idx];
+      const xy = (Array.isArray(raw) && Number.isFinite(raw[0])) ? raw : this.cellXY(p.pos, W);
+      const ox = (idx % 2 === 0 ? -12 : 12) * (W / 900);
+      const oy = (idx < 2 ? -9 : 11) * (W / 900);
+      const ps = this._pawnState[idx] || { lift: 0, sx: 1, sy: 1 };
+      return { p, idx, x: xy[0] + ox, y: xy[1] + oy, lift: ps.lift, sx: ps.sx, sy: ps.sy };
+    }).sort((a, b) => a.y - b.y);
+
+    const baseRad = W * 0.0175;
+    const pulse = (Math.sin(now / 180) + 1) * 0.5;
+    for (const it of items) {
+      const pal = this.PAWNS[(it.p.palIdx ?? it.idx) % this.PAWNS.length] || this.PAWNS[0];
+      const isTurn = it.idx === this.turn && !this.over;
+      this.drawConePawn3D(ctx, it.x, it.y, pal, baseRad * (isTurn ? 1.08 : 1), {
+        lift: it.lift, scaleX: it.sx, scaleY: it.sy, hi: isTurn, pulse
+      });
+    }
+  },
+
+  applySnapshot(s) {
+    if (!s) return;
+    this._waitingNet = false; clearTimeout(this._netUnlockTimer);
+    if (this.animating) { this._pendingSnap = s; return; }
+    const W = this.boardSize();
+    const isFreshRoll = s.lastRoll && s.lastRoll.id && s.lastRoll.id !== this._lastRollId;
+    const isFreshMove = s.lastMove && s.lastMove.id && s.lastMove.id !== this._lastMoveId;
+    this.turn = s.turn; this.turnSeq = Number(s.turnSeq || this.turnSeq);
+    this.dice = s.dice || 1; this.rolling = !!s.rolling; this.over = !!s.over;
+
+    if (isFreshRoll) {
+      this._lastRollId = s.lastRoll.id; this._lastRoll = s.lastRoll;
+      this.playDiceAudio(); this.spinDice3D(s.lastRoll.val || this.dice, true);
+    } else if (!this.rolling) {
+      this.spinDice3D(this.dice, false);
+    }
+
+    if (isFreshMove && this.players.length === (s.players || []).length) {
+      this._lastMoveId = s.lastMove.id; this._lastMove = s.lastMove;
+      const m = s.lastMove, finalPlayers = s.players;
+      if (this.players[m.pi]?.pos !== m.toPos) {
+        const { waypoints } = this.buildWaypoints(m.fromPos, m.val, W);
+        this.animatePath(m.pi, waypoints, () => {
+          this.players = finalPlayers;
+          this._visXY = this.players.map(p => this.cellXY(p.pos, W));
+          this.updateHud();
+        });
+        return;
+      }
+    }
+
+    cancelAnimationFrame(this._raf);
+    this.animating = false; this.players = s.players;
+    this._visXY = this.players.map(p => this.cellXY(p.pos, W));
+    this._pawnState = this.players.map(() => ({ lift: 0, sx: 1, sy: 1 }));
+    this.draw(); this.updateHud();
+  }
+});
+/* QP_TURBO_V4_END */
+
 window.SnakeGame = SnakeGame;
 if (window.GameModules) GameModules.register('ular', SnakeGame);

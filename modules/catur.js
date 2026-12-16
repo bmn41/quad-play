@@ -1051,5 +1051,125 @@ const ChessGame = {
   }
 };
 
+/* QP_TURBO_V4_START */
+Object.assign(ChessGame, {
+  _optMoveSig: '',
+
+  startAnim(fr, fc, tr, tc, piece) {
+    this._anim = { fr, fc, tr, tc, piece, start: performance.now(), dur: 140 };
+    cancelAnimationFrame(this._raf);
+    const step = (now) => {
+      if (!this._anim || (now - this._anim.start) >= this._anim.dur) { this._anim = null; this.draw(); return; }
+      this.draw();
+      this._raf = requestAnimationFrame(step);
+    };
+    this._raf = requestAnimationFrame(step);
+  },
+
+  dispatchMove(m) {
+    this.selected = null; this.legalMoves = [];
+    if (this.online && !State.isHost) {
+      // Optimistic move 0ms: langsung jalan mulus di layar sendiri sambil dikirim lewat P2P!
+      const cap = this.board[m.tr][m.tc] || (m.epCap ? this.board[m.epCap[0]][m.epCap[1]] : '');
+      this.board = this.applyMoveSim(this.board, m);
+      if (cap) SFX.capture(); else SFX.move();
+      const fp = this.board[m.tr][m.tc];
+      this.lastMove = { id: this._lastMoveId, fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, piece: fp };
+      this._optMoveSig = `${m.fr}_${m.fc}_${m.tr}_${m.tc}`;
+      this.startAnim(m.fr, m.fc, m.tr, m.tc, fp);
+      this.setWaitNetLock(3800);
+      Net.broadcast({ type: 'ACTION', payload: { act: 'MOVE', fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, promo: m.promo || '', seat: this.mySeat(), turnSeq: this.turnSeq } });
+      return;
+    }
+    this.execMove(m);
+  },
+
+  draw() {
+    const cv = document.getElementById('chessCanvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), W = cv.width;
+    this.buildBoardCache(W);
+    ctx.drawImage(this._boardCache, 0, 0);
+    const { pad, padY, cell } = this.boardMetrics(W);
+    const flip = this.isFlipped();
+    const sqRect = (r, c) => [pad + (flip ? 7 - c : c) * cell, padY + (flip ? 7 - r : r) * cell];
+
+    if (this.lastMove) {
+      for (const [r, c] of [[this.lastMove.fr, this.lastMove.fc], [this.lastMove.tr, this.lastMove.tc]]) {
+        const [x, y] = sqRect(r, c);
+        ctx.fillStyle = 'rgba(250,204,21,0.34)'; ctx.fillRect(x, y, cell, cell);
+      }
+    }
+    if (this.inCheck(this.board, this.turn)) {
+      const kp = this.findKing(this.board, this.turn);
+      if (kp) {
+        const [x, y] = sqRect(kp[0], kp[1]);
+        const rg = ctx.createRadialGradient(x + cell / 2, y + cell / 2, 6, x + cell / 2, y + cell / 2, cell * 0.65);
+        rg.addColorStop(0, 'rgba(239,68,68,0.82)'); rg.addColorStop(1, 'rgba(239,68,68,0.12)');
+        ctx.fillStyle = rg; ctx.fillRect(x, y, cell, cell);
+      }
+    }
+    if (this.selected) {
+      const [x, y] = sqRect(this.selected[0], this.selected[1]);
+      ctx.fillStyle = 'rgba(56,189,248,0.42)'; ctx.fillRect(x, y, cell, cell);
+      for (const m of this.legalMoves) {
+        const [tx, ty] = this.rcToXY(m.tr, m.tc, W);
+        if (m.cap) { ctx.beginPath(); ctx.arc(tx, ty, cell * 0.43, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(244,63,94,0.88)'; ctx.lineWidth = 6; ctx.stroke(); }
+        else { ctx.beginPath(); ctx.arc(tx, ty, cell * 0.16, 0, Math.PI * 2); ctx.fillStyle = 'rgba(56,189,248,0.85)'; ctx.fill(); }
+      }
+    }
+    for (let dr = 0; dr < 8; dr++) for (let dc = 0; dc < 8; dc++) {
+      const r = flip ? 7 - dr : dr, c = flip ? 7 - dc : dc;
+      const p = this.board[r][c]; if (!p) continue;
+      if (this._anim && this._anim.tr === r && this._anim.tc === c) continue;
+      const [x, y] = this.rcToXY(r, c, W);
+      this.drawStauntonPiece(ctx, x, y, p, cell, (this.selected && this.selected[0] === r && this.selected[1] === c) ? 9 : 0);
+    }
+    if (this._anim) {
+      const t = Math.min(1, (performance.now() - this._anim.start) / this._anim.dur);
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      const [x1, y1] = this.rcToXY(this._anim.fr, this._anim.fc, W);
+      const [x2, y2] = this.rcToXY(this._anim.tr, this._anim.tc, W);
+      this.drawStauntonPiece(ctx, x1 + (x2 - x1) * ease, y1 + (y2 - y1) * ease, this._anim.piece, cell, Math.sin(t * Math.PI) * 16);
+    }
+  },
+
+  applySnapshot(s) {
+    if (!s) return;
+    this._waitingNet = false; clearTimeout(this._netUnlockTimer);
+    this.board = s.board || this.board;
+    this.turn = s.turn || 'w';
+    const prevWhite = this.whiteSeat;
+    if (typeof s.whiteSeat === 'number') { this.whiteSeat = s.whiteSeat; this._prevWhiteSeat = s.whiteSeat; }
+    this.castling = s.castling || this.castling;
+    this.ep = s.ep || null;
+    this.captured = s.captured || this.captured;
+    this.over = !!s.over;
+    this.turnSeq = Number(s.turnSeq || this.turnSeq);
+    this.selected = null; this.legalMoves = [];
+
+    if (!s.lastMove) {
+      this._lastMoveId = 0; this.lastMove = null; this._anim = null; this._optMoveSig = '';
+      if (prevWhite !== this.whiteSeat) {
+        UI.toast(this.myColor() === 'w' ? '⬜ Ronde baru: Kamu main PUTIH (jalan duluan)!' : '⬛ Ronde baru: Kamu main HITAM!');
+      }
+      this.draw();
+    } else if (s.lastMove.id && s.lastMove.id !== this._lastMoveId) {
+      this._lastMoveId = s.lastMove.id; this.lastMove = s.lastMove;
+      const sig = `${s.lastMove.fr}_${s.lastMove.fc}_${s.lastMove.tr}_${s.lastMove.tc}`;
+      if (sig === this._optMoveSig) {
+        this._optMoveSig = '';
+        this.draw();
+      } else {
+        this.startAnim(s.lastMove.fr, s.lastMove.fc, s.lastMove.tr, s.lastMove.tc, s.lastMove.piece);
+      }
+    } else {
+      this.lastMove = s.lastMove;
+      this.draw();
+    }
+    this.updateHud();
+  }
+});
+/* QP_TURBO_V4_END */
+
 window.ChessGame = ChessGame;
 if (window.GameModules) GameModules.register('catur', ChessGame);

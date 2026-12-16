@@ -2840,14 +2840,456 @@ window.addEventListener('error', (e) => {
   };
 })();
 /* QP_ADMIN_JS_END */
+/* QP_TURBO_NET_V4_START */
+(() => {
+  Object.assign(Net, {
+    _stateUploadBusy: false,
+    _checkpointTimer: null,
+    _actFallbackTimers: {},
+    _peerPongMap: {},
+    _pingTimer: null,
+
+    isAllPeersP2P() {
+      if (!State.roomCode || !State.user) return false;
+      const others = (State.roomPlayers || []).filter(p => p.id && p.id !== State.user.userId);
+      if (!others.length) return false;
+      const openPeers = new Set(this.conns.filter(c => c && c.open).map(c => c.peer));
+      return others.every(op => openPeers.has(this.peerIdFor(State.roomCode, op.id)));
+    },
+
+    hasHostP2P() {
+      if (!State.roomCode || State.isHost) return false;
+      const host = (State.roomPlayers || [])[0];
+      if (!host || !host.id) return this.hasOpenP2P();
+      const hostPeer = this.peerIdFor(State.roomCode, host.id);
+      return this.conns.some(c => c && c.open && c.peer === hostPeer);
+    },
+
+    setNetQuality(q) {
+      this.netQuality = q;
+      const p2pLive = State.roomCode && (State.isHost ? this.isAllPeersP2P() : this.hasHostP2P());
+      const label = p2pLive
+        ? '⚡ P2P Cepat'
+        : (q === 'good' ? '🟢 Sinkron' : (q === 'slow' ? '🟡 Lambat' : '🔴 Reconnect'));
+      const shortLbl = p2pLive ? '⚡' : (q === 'good' ? '🟢' : (q === 'slow' ? '🟡' : '🔴'));
+      const b1 = document.getElementById('btnRoomSync');
+      if (b1 && State.roomCode) b1.textContent = label;
+      ['ludoBtnSync','ularBtnSync','damBtnSync','unoBtnSync','jendBtnSync','chBtnSync'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el && State.roomCode) {
+          el.textContent = shortLbl;
+          el.title = p2pLive ? 'Koneksi Langsung P2P Aktif (Super Cepat)' : 'Sinkronkan papan';
+        }
+      });
+    },
+
+    initPeer(customId) {
+      return new Promise((resolve) => {
+        if (typeof Peer === 'undefined') { resolve(null); return; }
+        let done = false;
+        const finish = (val) => { if (!done) { done = true; resolve(val); } };
+        // Beri waktu 7 detik agar WebRTC signaling sempat selesai di jaringan seluler HP
+        setTimeout(() => finish(null), 7000);
+        try {
+          if (this.peer && !this.peer.destroyed && (!customId || this.peer.id === customId)) {
+            if (this.peer.open) { finish(this.peer.id); return; }
+          }
+          if (this.peer) { try { this.peer.destroy(); } catch (_) {} }
+          const p = customId ? new Peer(customId, this.PEER_OPT) : new Peer(this.PEER_OPT);
+          p.on('open', id => { this.peer = p; finish(id); });
+          p.on('disconnected', () => {
+            if (State.roomCode && !p.destroyed) { try { p.reconnect(); } catch (_) {} }
+          });
+          p.on('error', () => finish(null));
+          p.on('connection', conn => this.bindConn(conn));
+        } catch (_) { finish(null); }
+      });
+    },
+
+    bindConn(conn) {
+      if (!conn) return;
+      conn.on('open', () => {
+        this.conns = this.conns.filter(c => c && c.peer !== conn.peer && c.open);
+        this.conns.push(conn);
+        this._peerPongMap[conn.peer] = Date.now();
+        this.setNetQuality('good');
+        if (State.isHost) {
+          try { conn.send({ type: 'WELCOME', game: State.activeGame, players: State.roomPlayers }); } catch (_) {}
+          if (App.getOnlineSnapshot) {
+            const snap = App.getOnlineSnapshot();
+            if (snap) {
+              try { conn.send({ type: 'STATE', ver: this.stateVer, payload: { ...snap, _acks: this._recentAckIds.slice(-20) } }); } catch (_) {}
+            }
+          }
+        } else if (State.user) {
+          try { conn.send({ type: 'JOIN_INFO', user: State.user }); } catch (_) {}
+        }
+      });
+      conn.on('data', msg => {
+        if (!msg || !msg.type) return;
+        this._peerPongMap[conn.peer] = Date.now();
+        if (msg.type === 'PING') {
+          try { conn.send({ type: 'PONG', t: msg.t }); } catch (_) {}
+          return;
+        }
+        if (msg.type === 'PONG') return;
+        if (msg.type === 'ACT_ACK') {
+          if (msg.actId) this.ackActions([msg.actId]);
+          return;
+        }
+        if (msg.type === 'CHAT') {
+          this._p2pChatStamp[`${msg.senderNick}|${msg.text}`] = Date.now();
+          if (!msg.channel || msg.channel === this.currentChatChannel()) {
+            this.appendChatMsg(msg.senderNick, msg.text, false);
+          } else if (State.roomCode && State.activeGame && msg.channel === ('ROOM_' + State.roomCode)) {
+            UI.showRoomChatBubble(msg.senderNick, msg.text, false);
+          }
+        } else if (msg.type === 'ROOM_CLOSED') {
+          this.onRoomClosedByHost();
+        } else if (msg.type === 'VOICE_SIG') {
+          this.handleVoiceSignal(msg);
+        } else if (msg.type === 'JOIN_INFO' && State.isHost) {
+          if (msg.user && !State.roomPlayers.find(p => p.id === msg.user.userId)) {
+            State.roomPlayers.push({ id: msg.user.userId, nick: msg.user.nickname });
+            UI.toast(`👋 ${msg.user.nickname} bergabung ke Room!`);
+          }
+          this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
+          App.syncOnlinePlayerNames();
+        } else if (msg.type === 'PLAYERS') {
+          State.roomPlayers = msg.players || [];
+          const myIdx = State.roomPlayers.findIndex(p => p.id === State.user?.userId);
+          if (myIdx >= 0) State.seatIndex = myIdx;
+          App.syncOnlinePlayerNames();
+        } else if (msg.type === 'REQ_SYNC' && State.isHost) {
+          const snap = App.getOnlineSnapshot();
+          if (snap) {
+            try { conn.send({ type: 'STATE', ver: this.stateVer, payload: { ...snap, _acks: this._recentAckIds.slice(-20) } }); } catch (_) {}
+          }
+        } else if (msg.type === 'ACTION' && State.isHost) {
+          // Kirim ACK instan lewat P2P (~30-60ms) agar Tamu membatalkan fallback GAS
+          if (msg.actId) { try { conn.send({ type: 'ACT_ACK', actId: msg.actId }); } catch (_) {} }
+          this.processIncomingAction(msg.actId, msg.payload);
+        } else if (msg.type === 'STATE' && !State.isHost) {
+          this.processIncomingState(msg.ver, msg.payload);
+        }
+      });
+      conn.on('close', () => {
+        this.conns = this.conns.filter(c => c !== conn);
+        delete this._peerPongMap[conn.peer];
+        this.setNetQuality(this.netQuality);
+      });
+      conn.on('error', () => {
+        this.conns = this.conns.filter(c => c !== conn);
+        delete this._peerPongMap[conn.peer];
+        this.setNetQuality(this.netQuality);
+      });
+    },
+
+    ackActions(ackList) {
+      if (!Array.isArray(ackList) || !ackList.length) return;
+      const set = new Set(ackList);
+      ackList.forEach(id => {
+        if (this._actFallbackTimers[id]) {
+          clearTimeout(this._actFallbackTimers[id]);
+          delete this._actFallbackTimers[id];
+        }
+      });
+      this._pendingActions = this._pendingActions.filter(a => !set.has(a.actId));
+    },
+
+    uploadStateToGas(force = false) {
+      if (!State.isHost || !State.roomCode || !this._latestStatePayload || !navigator.onLine) return;
+      if (this._stateUploadBusy && !force) return;
+      const verToSend = this.stateVer;
+      const payloadToSend = this._latestStatePayload;
+      this._stateUploadBusy = true;
+      API.call('syncRoomState', {
+        roomCode: State.roomCode,
+        state: payloadToSend,
+        stateVer: verToSend
+      }, { timeoutMs: 6500 }).then(r => {
+        this._stateUploadBusy = false;
+        if (r && r.ok) {
+          if (this.stateVer === verToSend) this._stateDirty = false;
+          else if (this._stateDirty) this.uploadStateToGas(false);
+        }
+      }).catch(() => { this._stateUploadBusy = false; });
+    },
+
+    flushPendingNet() {
+      if (!State.roomCode || !navigator.onLine) return;
+      const now = Date.now();
+      // 1. Host: hanya sync GAS jika state belum tersimpan DAN tidak semua peer terhubung P2P (atau ada permintaan sync)
+      if (State.isHost && this._stateDirty && this._latestStatePayload && !this._stateUploadBusy) {
+        if (!this.isAllPeersP2P()) {
+          const pkt = { type: 'STATE', ver: this.stateVer, payload: this._latestStatePayload };
+          this.conns.forEach(c => { try { if (c.open) c.send(pkt); } catch (_) {} });
+          this.uploadStateToGas(false);
+        }
+      }
+      // 2. Tamu: retry otomatis aksi tertunda bila belum di-ACK Host
+      if (!State.isHost && this._pendingActions.length) {
+        this._pendingActions = this._pendingActions.filter(a => (now - a.createdAt) < 18000);
+        for (const a of this._pendingActions) {
+          if ((now - a.lastSent) >= 1200) {
+            a.lastSent = now;
+            const pkt = { type: 'ACTION', actId: a.actId, payload: a.payload };
+            this.conns.forEach(c => { try { if (c.open) c.send(pkt); } catch (_) {} });
+            API.call('pushRoomAction', { roomCode: State.roomCode, actId: a.actId, move: a.payload }, { timeoutMs: 6000 });
+          }
+        }
+      }
+    },
+
+    broadcast(obj) {
+      if (!obj || !obj.type) return;
+      // 1. HOST KIRIM STATE: Instan P2P (<50ms)! Jika semua peer P2P aktif, TIDAK spam GAS per langkah!
+      if (obj.type === 'STATE' && State.isHost && State.roomCode) {
+        this.stateVer++;
+        const enriched = { ...obj.payload, _acks: this._recentAckIds.slice(-20) };
+        this._latestStatePayload = enriched;
+        this._stateDirty = true;
+        const packet = { type: 'STATE', ver: this.stateVer, payload: enriched };
+        this.conns.forEach(c => { try { if (c.open) c.send(packet); } catch (_) {} });
+
+        const critical = Boolean(enriched._win || enriched.over);
+        if (this.isAllPeersP2P() && !critical) {
+          // Hemat kuota server (skala ribuan user): checkpoint ringan hanya jika papan diam 5 detik
+          clearTimeout(this._checkpointTimer);
+          this._checkpointTimer = setTimeout(() => {
+            if (State.isHost && State.roomCode && this._stateDirty) this.uploadStateToGas(false);
+          }, 5000);
+        } else {
+          clearTimeout(this._checkpointTimer);
+          this.uploadStateToGas(false);
+        }
+        return;
+      }
+
+      // 2. TAMU KIRIM ACTION: Instan P2P! Fallback ke GAS hanya jika Host belum ACK dalam 550ms
+      if (obj.type === 'ACTION' && !State.isHost && State.roomCode) {
+        const actId = (State.user?.userId || 'G') + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+        const now = Date.now();
+        this._pendingActions.push({ actId, payload: obj.payload, createdAt: now, lastSent: now });
+        if (this._pendingActions.length > 10) this._pendingActions.shift();
+        const packet = { type: 'ACTION', actId, payload: obj.payload };
+
+        let sentP2P = false;
+        this.conns.forEach(c => {
+          try { if (c.open) { c.send(packet); sentP2P = true; } } catch (_) {}
+        });
+
+        if (sentP2P) {
+          // Jika P2P lancar, ACK datang <100ms & fallback GAS ini langsung dibatalkan (0 beban server!)
+          this._actFallbackTimers[actId] = setTimeout(() => {
+            delete this._actFallbackTimers[actId];
+            if (this._pendingActions.some(a => a.actId === actId) && State.roomCode) {
+              API.call('pushRoomAction', { roomCode: State.roomCode, actId, move: obj.payload }, { timeoutMs: 6000 });
+            }
+          }, 550);
+        } else {
+          // Tidak ada P2P -> langsung kirim ke GAS tanpa tunda
+          API.call('pushRoomAction', { roomCode: State.roomCode, actId, move: obj.payload }, { timeoutMs: 6000 });
+        }
+        return;
+      }
+
+      this.conns.forEach(c => { try { if (c.open) c.send(obj); } catch (_) {} });
+    },
+
+    startP2PWatchdog() {
+      clearInterval(this.p2pTimer);
+      clearInterval(this._pingTimer);
+      const ensure = async () => {
+        if (!State.roomCode || !State.user || State.mode !== 'online' || !navigator.onLine) return;
+        const others = (State.roomPlayers || []).filter(p => p.id && p.id !== State.user.userId);
+        if (this.voiceOn && this.localStream) {
+          for (const op of others) {
+            const pc = this.voicePCs[op.id];
+            if (!pc || pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+              this.startVoiceCallTo(op.id, op.nick);
+            }
+          }
+        }
+        const myPeerId = this.peerIdFor(State.roomCode, State.user.userId);
+        if (!this.peer || this.peer.destroyed || !this.peer.open) {
+          await this.initPeer(myPeerId);
+        }
+        if (!this.peer || !this.peer.open) return;
+        for (const op of others) {
+          const tid = this.peerIdFor(State.roomCode, op.id);
+          const already = this.conns.some(c => c && c.peer === tid && c.open);
+          if (!already && (!State.isHost || tid > myPeerId)) {
+            try {
+              const conn = this.peer.connect(tid, { reliable: true });
+              this.bindConn(conn);
+            } catch (_) {}
+          }
+        }
+        this.setNetQuality(this.netQuality);
+      };
+      ensure();
+      setTimeout(ensure, 1200);
+      this.p2pTimer = setInterval(ensure, 3200);
+
+      // Keepalive P2P ringan untuk mendeteksi jaringan HP putus secara cepat
+      this._pingTimer = setInterval(() => {
+        if (!State.roomCode) return;
+        const now = Date.now();
+        this.conns = this.conns.filter(c => {
+          if (!c || !c.open) return false;
+          const last = this._peerPongMap[c.peer] || now;
+          if ((now - last) > 12000) {
+            try { c.close(); } catch (_) {}
+            return false;
+          }
+          try { c.send({ type: 'PING', t: now }); } catch (_) {}
+          return true;
+        });
+        this.setNetQuality(this.netQuality);
+      }, 4000);
+    },
+
+    cleanupMedia() {
+      clearInterval(this.p2pTimer);
+      clearInterval(this._pingTimer);
+      clearTimeout(this._checkpointTimer);
+      Object.values(this._actFallbackTimers).forEach(t => clearTimeout(t));
+      this._actFallbackTimers = {};
+      Object.values(this.voicePCs).forEach(pc => { try { pc.close(); } catch (_) {} });
+      this.voicePCs = {};
+      Object.values(this.remoteAudios).forEach(el => { try { el.srcObject = null; el.remove(); } catch (_) {} });
+      this.remoteAudios = {};
+      this.conns.forEach(c => { try { c.close(); } catch (_) {} });
+      this.conns = [];
+      this._peerPongMap = {};
+    },
+
+    /* --- POLLING ADAPTIF HEMAT SERVER (SKALA RIBUAN USER) --- */
+    startNotifPolling() {
+      clearTimeout(this.notifTimer);
+      const tick = async () => {
+        if (this._pollBusy && (Date.now() - this._pollStartedAt) > 9500) this._pollBusy = false;
+        if (State.user && State.mode === 'online' && navigator.onLine && !this._pollBusy) {
+          this._pollBusy = true;
+          this._pollStartedAt = Date.now();
+          this.flushPendingNet();
+          try {
+            const res = await API.call('fastPoll', {
+              userId: State.user.userId,
+              roomCode: State.roomCode || '',
+              isHost: State.isHost,
+              lastStateVer: this.lastStateVer,
+              lastDmTs: this.getLastDmTs()
+            }, { timeoutMs: 6000 });
+            if (res.ok) {
+              if (State.roomCode && !State.isHost && res.roomClosed) {
+                if (++this._closeStrikes >= 2) this.onRoomClosedByHost();
+              } else {
+                this._closeStrikes = 0;
+                if (State.roomCode && Array.isArray(res.roomPlayers)) {
+                  if (JSON.stringify(State.roomPlayers) !== JSON.stringify(res.roomPlayers)) {
+                    State.roomPlayers = res.roomPlayers;
+                    const myIdx = State.roomPlayers.findIndex(p => p.id === State.user.userId);
+                    if (myIdx >= 0) State.seatIndex = myIdx;
+                    if (State.isHost) this.broadcast({ type: 'PLAYERS', players: State.roomPlayers });
+                    App.syncOnlinePlayerNames();
+                  }
+                }
+                if (State.roomCode && State.isHost && Array.isArray(res.actions) && res.actions.length) {
+                  res.actions.forEach(a => this.processIncomingAction(a.actId, a.payload));
+                }
+                if (State.roomCode && !State.isHost && res.state) {
+                  this.processIncomingState(res.stateVer, res.state);
+                }
+                if (State.roomCode && Array.isArray(res.voiceSignals) && res.voiceSignals.length) {
+                  res.voiceSignals.forEach(vs => this.handleVoiceSignal(vs));
+                }
+                if (Array.isArray(res.allowedGames) && State.user) {
+                  const prevG = JSON.stringify(State.user.allowedGames || []);
+                  const nextG = JSON.stringify(res.allowedGames);
+                  if (prevG !== nextG || (res.role && res.role !== State.user.role)) {
+                    State.user.allowedGames = res.allowedGames;
+                    if (res.role) State.user.role = res.role;
+                    localStorage.setItem('qp_user', JSON.stringify(State.user));
+                    UI.applyAllowedGames?.();
+                  }
+                }
+                if (Array.isArray(res.dmAlerts) && res.dmAlerts.length) {
+                  this.handleIncomingDmAlerts(res.dmAlerts);
+                }
+                if (!this.activeNotif && Array.isArray(res.notifications) && res.notifications.length) {
+                  const fresh = res.notifications.find(n => !this.handledNotifIds.has(n.id));
+                  if (fresh) { this.activeNotif = fresh; UI.showNotifModal(fresh); }
+                }
+              }
+            }
+          } catch (_) {}
+          this._pollBusy = false;
+        }
+
+        // Interval cerdas:
+        // - Dalam Room + P2P penuh aktif: 12 detik (gerak game 100% lewat P2P <50ms, server hampir 0 beban!)
+        // - Dalam Room + P2P belum tersambung: 450-850ms (fallback cepat)
+        // - Di Lobby: 5.5 - 7 detik (dengan jitter acak agar ribuan user tidak bentrok bersamaan)
+        const hasPending = !State.isHost && this._pendingActions.length > 0;
+        const p2pReady = State.roomCode && (State.isHost ? this.isAllPeersP2P() : this.hasHostP2P());
+        const jitter = Math.floor(Math.random() * 1200);
+        let delay = 5500 + jitter;
+        if (State.roomCode) {
+          if (hasPending && !p2pReady) delay = 480;
+          else if (p2pReady) delay = 11500 + jitter;
+          else delay = 800;
+        }
+        this.notifTimer = setTimeout(tick, delay);
+      };
+      tick();
+    },
+
+    /* --- HENTIKAN POLLING CHAT SAAT LACI CHAT TERTUTUP (HEMAT 60% REQUEST SERVER) --- */
+    startChatPolling() {
+      clearInterval(this.chatTimer);
+      this.chatTimer = setInterval(() => {
+        const drawer = document.getElementById('chatDrawer');
+        if (!drawer || !drawer.classList.contains('open')) return;
+        // Jika tab Room dan P2P aktif, pesan Room sudah instan lewat P2P
+        if (this.chatTab === 'room' && (State.isHost ? this.isAllPeersP2P() : this.hasHostP2P())) return;
+        this.fetchChatNow();
+      }, 3000);
+    },
+
+    forceResync(silent = false) {
+      if (!State.roomCode) return;
+      if (!silent) UI.toast('🔄 Menyinkronkan ulang papan & P2P...');
+      this._pollBusy = false;
+      this._stateUploadBusy = false;
+      if (State.isHost) {
+        const snap = App.getOnlineSnapshot();
+        if (snap) {
+          this._latestStatePayload = snap;
+          this._stateDirty = true;
+          const pkt = { type: 'STATE', ver: ++this.stateVer, payload: { ...snap, _acks: this._recentAckIds.slice(-20) } };
+          this.conns.forEach(c => { try { if (c.open) c.send(pkt); } catch (_) {} });
+          this.uploadStateToGas(true);
+        }
+      } else {
+        this.lastStateVer = 0;
+        this.flushPendingNet();
+        this.conns.forEach(c => { try { if (c.open) c.send({ type: 'REQ_SYNC' }); } catch (_) {} });
+      }
+      this.startNotifPolling();
+    }
+  });
+})();
+/* QP_TURBO_NET_V4_END */
 document.addEventListener('DOMContentLoaded', () => App.init());
 </script>
 <!-- MODUL GAME QUADPLAY -->
-<script src="./modules/dam.js?v=6"></script>
-<script src="./modules/ular.js?v=7"></script>
-<script src="./modules/ludo.js?v=7"></script>
-<script src="./modules/jenderal.js?v=6"></script>
-<script src="./modules/uno.js?v=4"></script>
-  <script src="./modules/catur.js?v=6"></script>
+<script src="./modules/dam.js?v=7"></script>
+<script src="./modules/ular.js?v=8"></script>
+<script src="./modules/ludo.js?v=8"></script>
+<script src="./modules/jenderal.js?v=7"></script>
+<script src="./modules/uno.js?v=5"></script>
+  <script src="./modules/catur.js?v=7"></script>
 </body>
 </html>
