@@ -1,25 +1,27 @@
 /* =========================================================
-   MODUL GAME 6: CATUR 3D MODERN (STAUNTON 3D + AI + ONLINE)
+   MODUL GAME 6: CATUR 3D REALISTIS FULL LAYAR
+   - Papan 3D Bertekstur Kayu / Marmer / Zamrud + Ketebalan 3D
+   - Bidak Staunton 3D Sculpted + Bayangan 2 Lapis (AO & Cast)
+   - Layout Full Layar Adaptif (Portrait HP & Landscape PC)
    - Aturan Penuh: Rokade, En Passant, Promosi, Skak, Skakmat, Pat
-   - 3 Tema Papan 3D (Mahoni Emas, Marmer Biru, Zamrud Royal)
    - AI Alpha-Beta Minimax + Piece-Square Tables (4 Level)
-   - Terintegrasi Penuh dengan Room Online, Chat & Voice Chat
    ========================================================= */
 const ChessGame = {
   title: 'CATUR 3D',
   board: [],
-  turn: 'w', // 'w' = Putih (Host/Kamu), 'b' = Hitam (Tamu/AI)
+  turn: 'w',
   castle: { wK: true, wQ: true, bK: true, bQ: true },
-  ep: null, // [r, c] target en passant
+  ep: null,
   halfMove: 0,
   selected: null,
   validMoves: [],
-  captured: { w: [], b: [] }, // w = bidak hitam yg dimakan putih, b = bidak putih yg dimakan hitam
-  pendingPromo: null, // { fr, fc, tr, tc, move }
+  captured: { w: [], b: [] },
+  pendingPromo: null,
   over: false,
   drawText: '',
   online: false,
-  themeId: 'mahogany',
+  manualFlip: false,
+  themeId: 'walnut',
   _boardCache: null,
   _boardCacheKey: '',
   _raf: null,
@@ -31,25 +33,31 @@ const ChessGame = {
   _lastMoveId: 0,
 
   THEMES: {
-    mahogany: {
-      name: 'Mahoni',
-      frame1: '#5a280c', frame2: '#3b1806', frame3: '#1d0a02',
-      light1: '#fef3c7', light2: '#e7c891',
-      dark1: '#9a5425', dark2: '#6b3410',
+    walnut: {
+      name: 'Kayu',
+      kind: 'wood',
+      frame1: '#6c3412', frame2: '#3f1b07', frame3: '#1e0b02',
+      slab1: '#2a1004', slab2: '#120601',
+      light1: '#f4dfba', light2: '#dfb982', grainL: 'rgba(138,84,34,0.12)',
+      dark1: '#9c5a2c', dark2: '#6b3613', grainD: 'rgba(34,12,2,0.22)',
       coord: '#fde68a'
     },
     marble: {
       name: 'Marmer',
-      frame1: '#1e3a8a', frame2: '#0f172a', frame3: '#020617',
-      light1: '#f8fafc', light2: '#cbd5e1',
-      dark1: '#3b82f6', dark2: '#1d4ed8',
+      kind: 'marble',
+      frame1: '#263859', frame2: '#111c33', frame3: '#050a17',
+      slab1: '#0b1326', slab2: '#020612',
+      light1: '#f8fafc', light2: '#dbe4ef', grainL: 'rgba(100,116,139,0.16)',
+      dark1: '#3b577d', dark2: '#1e3250', grainD: 'rgba(226,232,240,0.14)',
       coord: '#bae6fd'
     },
     emerald: {
       name: 'Zamrud',
-      frame1: '#065f46', frame2: '#064e3b', frame3: '#022c22',
-      light1: '#ecfdf5', light2: '#bbf7d0',
-      dark1: '#15803d', dark2: '#14532d',
+      kind: 'marble',
+      frame1: '#0b5c43', frame2: '#063b2b', frame3: '#021c14',
+      slab1: '#03291d', slab2: '#01120c',
+      light1: '#f3f7e8', light2: '#d5e2c3', grainL: 'rgba(22,101,52,0.12)',
+      dark1: '#1c7c54', dark2: '#104c33', grainD: 'rgba(220,252,231,0.13)',
       coord: '#a7f3d0'
     }
   },
@@ -101,14 +109,53 @@ const ChessGame = {
     const st = document.createElement('style');
     st.id = 'chess3dStyle';
     st.textContent = `
-      .chess-cap-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.78rem;padding:4px 8px;border-radius:10px;background:rgba(15,23,42,.72);border:1px solid var(--border);min-height:28px}
-      .chess-cap-icons{letter-spacing:1px;font-size:.88rem;line-height:1}
-      .chess-promo-bg{position:absolute;inset:0;background:rgba(3,7,18,.78);backdrop-filter:blur(5px);display:flex;align-items:center;justify-content:center;z-index:35;border-radius:18px}
-      .chess-promo-card{background:linear-gradient(165deg,#1e293b,#090f24);border:2px solid #fde047;border-radius:18px;padding:16px;text-align:center;box-shadow:0 18px 42px rgba(0,0,0,.75);width:min(300px,90%)}
+      .chess-shell{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:0;overflow:hidden;padding-bottom:4px}
+      .chess-main-col{flex:1 1 auto;min-height:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+      .chess-player-bar{width:min(98vw,calc(100dvh - 152px));max-width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;border-radius:11px;background:rgba(12,20,46,.88);border:1px solid rgba(148,163,184,.24);font-size:.78rem;flex-shrink:0;transition:border-color .2s,box-shadow .2s}
+      .chess-player-bar.active-turn{border-color:#fbbf24;box-shadow:0 0 14px rgba(251,191,36,.32)}
+      .chess-p-left{display:flex;align-items:center;gap:7px;min-width:0}
+      .chess-p-dot{width:14px;height:14px;border-radius:50%;flex-shrink:0;border:1.5px solid #fde047}
+      .chess-p-dot.w{background:radial-gradient(circle at 30% 30%,#fff,#cbd5e1)}
+      .chess-p-dot.b{background:radial-gradient(circle at 30% 30%,#475569,#020617)}
+      .chess-p-name{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:165px}
+      .chess-p-caps{display:flex;align-items:center;gap:5px;font-size:.86rem;letter-spacing:1px;color:#e2e8f0;overflow:hidden;white-space:nowrap}
+      .chess-mat-pill{font-size:.68rem;font-weight:900;padding:1px 6px;border-radius:999px;background:rgba(251,191,36,.2);color:#fde047;border:1px solid rgba(251,191,36,.45)}
+
+      .chess-stage{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:0;width:100%}
+      canvas#chessCanvas{
+        width:min(98vw,calc(100dvh - 166px));
+        height:min(98vw,calc(100dvh - 166px));
+        max-width:100%;max-height:100%;
+        aspect-ratio:1/1;
+        border-radius:16px;
+        touch-action:none;
+        background:transparent;
+        box-shadow:0 26px 58px rgba(0,0,0,.8),0 0 0 1.5px rgba(251,191,36,.35)
+      }
+
+      .chess-ctrl-panel{width:min(98vw,calc(100dvh - 152px));max-width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;padding:5px 8px;padding-right:108px;border-radius:12px;background:rgba(12,20,46,.85);border:1px solid var(--border);flex-shrink:0}
+      .chess-ctrl-group{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+      .chess-status-txt{width:100%;font-size:.7rem;color:var(--muted);line-height:1.3}
+
+      /* LAYOUT LANDSCAPE / DESKTOP: PAPAN RAKSASA DI KIRI, PANEL RAPI DI KANAN */
+      @media (min-width:860px) and (min-height:520px){
+        .chess-shell{flex-direction:row;align-items:center;justify-content:center;gap:14px;padding:2px 10px 6px}
+        .chess-main-col{flex:0 1 auto;width:auto;height:100%;justify-content:center}
+        .chess-player-bar{width:min(82dvh,calc(100vw - 290px))}
+        canvas#chessCanvas{
+          width:min(82dvh,calc(100vw - 290px));
+          height:min(82dvh,calc(100vw - 290px))
+        }
+        .chess-ctrl-panel{width:248px;flex-direction:column;align-items:stretch;padding:12px;gap:10px}
+        .chess-ctrl-group{justify-content:flex-start}
+      }
+
+      .chess-promo-bg{position:absolute;inset:0;background:rgba(3,7,18,.8);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;z-index:35;border-radius:16px}
+      .chess-promo-card{background:linear-gradient(165deg,#1e293b,#090f24);border:2px solid #fde047;border-radius:18px;padding:16px;text-align:center;box-shadow:0 20px 48px rgba(0,0,0,.78);width:min(310px,90%)}
       .chess-promo-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
-      .chess-promo-btn{border:2px solid rgba(255,255,255,.35);border-radius:12px;padding:10px 4px;background:linear-gradient(180deg,#334155,#0f172a);color:#fff;font-size:1.5rem;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;transition:transform .12s,border-color .12s}
+      .chess-promo-btn{border:2px solid rgba(255,255,255,.35);border-radius:12px;padding:10px 4px;background:linear-gradient(180deg,#334155,#0f172a);color:#fff;font-size:1.65rem;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;transition:transform .12s,border-color .12s}
       .chess-promo-btn:hover,.chess-promo-btn:active{transform:scale(1.06);border-color:#fde047}
-      .chess-promo-btn span{font-size:.62rem;font-weight:800;color:#fde68a}
+      .chess-promo-btn span{font-size:.64rem;font-weight:800;color:#fde68a}
     `;
     document.head.appendChild(st);
   },
@@ -117,11 +164,12 @@ const ChessGame = {
     if (!p) return null;
     return p === p.toUpperCase() ? 'w' : 'b';
   },
-  isFlipped() {
-    return this.online && State.seatIndex === 1;
-  },
   myColor() {
-    return this.isFlipped() ? 'b' : 'w';
+    return (this.online && State.seatIndex === 1) ? 'b' : 'w';
+  },
+  isFlipped() {
+    const base = this.online && State.seatIndex === 1;
+    return this.manualFlip ? !base : base;
   },
   inBounds(r, c) {
     return r >= 0 && r < 8 && c >= 0 && c < 8;
@@ -142,6 +190,7 @@ const ChessGame = {
     this.destroy();
     this.injectStyles();
     this.online = !!opts.online;
+    this.manualFlip = false;
     const savedTheme = localStorage.getItem('qp_chess_theme');
     if (savedTheme && this.THEMES[savedTheme]) this.themeId = savedTheme;
 
@@ -172,40 +221,81 @@ const ChessGame = {
 
     const ws = document.getElementById('gameWorkspace');
     ws.innerHTML = `
-      <div class="board-stage" id="chessBoardStage">
-        <canvas id="chessCanvas" class="board3d" width="760" height="760"></canvas>
-        <div id="chessPromoHost"></div>
-      </div>
-      <div class="side-panel">
-        <div class="flex-between">
-          <strong>⬜ <span id="chP1Lbl">${this.playerName('w')}</span></strong>
-          <strong>⬛ <span id="chP2Lbl">${this.playerName('b')}</span></strong>
+      <div class="chess-shell">
+        <div class="chess-main-col">
+          <div id="chTopBar" class="chess-player-bar">
+            <div class="chess-p-left">
+              <span id="chTopDot" class="chess-p-dot b"></span>
+              <span id="chTopName" class="chess-p-name"></span>
+            </div>
+            <div class="chess-p-caps">
+              <span id="chTopCaps"></span>
+              <span id="chTopMat" class="chess-mat-pill" style="display:none"></span>
+            </div>
+          </div>
+
+          <div class="chess-stage" id="chessBoardStage">
+            <canvas id="chessCanvas" width="1024" height="1024"></canvas>
+            <div id="chessPromoHost"></div>
+          </div>
+
+          <div id="chBotBar" class="chess-player-bar">
+            <div class="chess-p-left">
+              <span id="chBotDot" class="chess-p-dot w"></span>
+              <span id="chBotName" class="chess-p-name"></span>
+            </div>
+            <div class="chess-p-caps">
+              <span id="chBotCaps"></span>
+              <span id="chBotMat" class="chess-mat-pill" style="display:none"></span>
+            </div>
+          </div>
         </div>
-        <div class="chess-cap-bar">
-          <span class="chess-cap-icons" id="chCapW" title="Bidak Hitam yang dimakan Putih">-</span>
-          <span id="chMatDiff" class="small-muted" style="font-weight:800;color:#fde047">Seimbang</span>
-          <span class="chess-cap-icons" id="chCapB" title="Bidak Putih yang dimakan Hitam">-</span>
-        </div>
-        <div class="flex-between" style="flex-wrap:wrap">
-          <div style="display:flex;gap:5px;align-items:center">
-            <span class="small-muted" style="font-weight:800">🎨 Papan:</span>
+
+        <div class="chess-ctrl-panel">
+          <div class="chess-ctrl-group">
             ${Object.entries(this.THEMES).map(([id, t]) =>
-              `<button type="button" class="btn3d dark sm" id="chTh_${id}" style="padding:4px 8px;font-size:.7rem" onclick="ChessGame.setTheme('${id}')">${t.name}</button>`
+              `<button type="button" class="btn3d dark sm" id="chTh_${id}" style="padding:4px 8px;font-size:.69rem" onclick="ChessGame.setTheme('${id}')">🎨 ${t.name}</button>`
             ).join('')}
           </div>
-          <button type="button" id="chResignBtn" class="btn3d rose sm" style="padding:4px 9px;font-size:.72rem" onclick="ChessGame.requestResign()">🏳️ Menyerah</button>
+          <div class="chess-ctrl-group">
+            <button type="button" class="btn3d primary sm" style="padding:4px 8px;font-size:.69rem" onclick="ChessGame.toggleFlip()">🔄 Putar</button>
+            <button type="button" id="chFsBtn" class="btn3d purple sm" style="padding:4px 8px;font-size:.69rem" onclick="ChessGame.toggleFullscreen()">⛶ Layar Penuh</button>
+            <button type="button" id="chResignBtn" class="btn3d rose sm" style="padding:4px 8px;font-size:.69rem" onclick="ChessGame.requestResign()">🏳️ Menyerah</button>
+          </div>
+          <div id="chStatusNote" class="chess-status-txt">
+            Putih jalan duluan • Rokade, En Passant &amp; Promosi aktif.
+          </div>
+          <button type="button" id="chDrawNextBtn" class="btn3d emerald sm" style="display:none;width:100%" onclick="App.nextRoundFromModal()">🔄 Mulai Ronde Berikutnya</button>
         </div>
-        <div id="chStatusNote" class="small-muted">
-          Putih jalan duluan • Rokade, En Passant &amp; Promosi aktif penuh.
-        </div>
-        <button type="button" id="chDrawNextBtn" class="btn3d emerald sm" style="display:none;width:100%" onclick="App.nextRoundFromModal()">🔄 Mulai Ronde Berikutnya</button>
       </div>`;
 
     document.getElementById('chessCanvas').addEventListener('pointerdown', e => this.onClick(e));
-    this.buildBoardCache(760);
+    this.buildBoardCache(1024);
     this.updateThemeBtns();
     this.draw();
     this.updateHud();
+  },
+
+  toggleFlip() {
+    this.manualFlip = !this.manualFlip;
+    this._boardCache = null;
+    SFX.click();
+    this.draw();
+    this.updateHud();
+  },
+
+  toggleFullscreen() {
+    SFX.click();
+    const btn = document.getElementById('chFsBtn');
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().then(() => {
+        if (btn) btn.textContent = '🗗 Normal';
+      }).catch(() => UI.toast('Gunakan layar penuh browser jika perangkat mendukung.'));
+    } else {
+      document.exitFullscreen?.().then(() => {
+        if (btn) btn.textContent = '⛶ Layar Penuh';
+      }).catch(() => {});
+    }
   },
 
   setTheme(id) {
@@ -239,20 +329,17 @@ const ChessGame = {
   },
 
   isSquareAttacked(b, r, c, byColor) {
-    // 1. Serangan Pion
     const pChar = byColor === 'w' ? 'P' : 'p';
     const pr = byColor === 'w' ? r + 1 : r - 1;
     if (this.inBounds(pr, c - 1) && b[pr][c - 1] === pChar) return true;
     if (this.inBounds(pr, c + 1) && b[pr][c + 1] === pChar) return true;
 
-    // 2. Serangan Kuda
     const nChar = byColor === 'w' ? 'N' : 'n';
     for (const [dr, dc] of [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]]) {
       const nr = r + dr, nc = c + dc;
       if (this.inBounds(nr, nc) && b[nr][nc] === nChar) return true;
     }
 
-    // 3. Serangan Raja
     const kChar = byColor === 'w' ? 'K' : 'k';
     for (let dr = -1; dr <= 1; dr++) {
       for (let dc = -1; dc <= 1; dc++) {
@@ -262,7 +349,6 @@ const ChessGame = {
       }
     }
 
-    // 4. Garis Lurus (Benteng / Menteri)
     const rChar = byColor === 'w' ? 'R' : 'r';
     const qChar = byColor === 'w' ? 'Q' : 'q';
     for (const [dr, dc] of [[1,0],[-1,0],[0,1],[0,-1]]) {
@@ -277,7 +363,6 @@ const ChessGame = {
       }
     }
 
-    // 5. Diagonal (Gajah / Menteri)
     const bChar = byColor === 'w' ? 'B' : 'b';
     for (const [dr, dc] of [[1,1],[1,-1],[-1,1],[-1,-1]]) {
       let nr = r + dr, nc = c + dc;
@@ -332,7 +417,6 @@ const ChessGame = {
       nextEp = [(m.fr + m.tr) / 2, m.fc];
     }
 
-    // Update hak rokade (jika raja/benteng bergerak atau benteng di pojok dimakan)
     if (p === 'K') { nc.wK = false; nc.wQ = false; }
     if (p === 'k') { nc.bK = false; nc.bQ = false; }
     if ((m.fr === 7 && m.fc === 0) || (m.tr === 7 && m.tc === 0)) nc.wQ = false;
@@ -410,7 +494,6 @@ const ChessGame = {
               }
             }
           }
-          // Rokade
           const homeR = color === 'w' ? 7 : 0;
           if (r === homeR && c === 4 && !this.isSquareAttacked(b, homeR, 4, opp)) {
             const canK = color === 'w' ? st.castle.wK : st.castle.bK;
@@ -450,20 +533,22 @@ const ChessGame = {
   },
 
   /* =========================================================
-     INTERAKSI PEMAIN, PROMOSI & MULTIPLAYER
+     METRIK PAPAN 3D (GRID 8x8 PRESISI + SLAB KETEBALAN 3D BAWAH)
      ========================================================= */
   boardMetrics(W) {
-    const pad = Math.round(W * 0.072);
-    const inner = W - pad * 2;
-    const cell = inner / 8;
-    return { pad, inner, cell };
+    const padX = Math.round(W * 0.045);   // 46px
+    const padY = Math.round(W * 0.033);   // 34px
+    const inner = W - padX * 2;           // 932px
+    const cell = inner / 8;               // 116.5px
+    const slabH = Math.round(W * 0.023);  // 24px ketebalan depan 3D
+    return { padX, padY, inner, cell, slabH };
   },
 
   cellCenter(r, c, W) {
-    const { pad, cell } = this.boardMetrics(W);
+    const { padX, padY, cell } = this.boardMetrics(W);
     const vr = this.isFlipped() ? 7 - r : r;
     const vc = this.isFlipped() ? 7 - c : c;
-    return [pad + vc * cell + cell / 2, pad + vr * cell + cell / 2];
+    return [padX + vc * cell + cell / 2, padY + vr * cell + cell / 2];
   },
 
   onClick(e) {
@@ -476,9 +561,9 @@ const ChessGame = {
     const rect = cv.getBoundingClientRect();
     const x = (e.clientX - rect.left) * (cv.width / rect.width);
     const y = (e.clientY - rect.top) * (cv.height / rect.height);
-    const { pad, cell } = this.boardMetrics(cv.width);
-    let vc = Math.floor((x - pad) / cell);
-    let vr = Math.floor((y - pad) / cell);
+    const { padX, padY, cell } = this.boardMetrics(cv.width);
+    let vc = Math.floor((x - padX) / cell);
+    let vr = Math.floor((y - padY) / cell);
     if (!this.inBounds(vr, vc)) return;
     const r = this.isFlipped() ? 7 - vr : vr;
     const c = this.isFlipped() ? 7 - vc : vc;
@@ -523,7 +608,7 @@ const ChessGame = {
     host.innerHTML = `
       <div class="chess-promo-bg">
         <div class="chess-promo-card">
-          <strong style="font-family:var(--font-logo);color:#fde047;font-size:.92rem">👑 PROMOSI PION</strong>
+          <strong style="font-family:var(--font-logo);color:#fde047;font-size:.95rem">👑 PROMOSI PION</strong>
           <div class="chess-promo-grid">
             ${opts.map(o => `
               <button type="button" class="chess-promo-btn" onclick="ChessGame.choosePromo('${o.code}')">
@@ -590,7 +675,6 @@ const ChessGame = {
     }
   },
 
-  /* --- ANIMASI GERAK 3D --- */
   triggerMoveAnim(m, pieceChar) {
     const now = performance.now();
     this._anim = {
@@ -599,10 +683,10 @@ const ChessGame = {
       isKnight: pieceChar.toLowerCase() === 'n',
       isCap: !!m.cap,
       start: now,
-      dur: m.cap ? 250 : 190
+      dur: m.cap ? 260 : 200
     };
     if (m.cap) {
-      this._fx.push({ r: m.tr, c: m.tc, color: '#fb7185', start: now, dur: 420 });
+      this._fx.push({ r: m.tr, c: m.tc, color: '#fb7185', start: now, dur: 440 });
     }
     this.startFxLoop();
   },
@@ -691,7 +775,7 @@ const ChessGame = {
     this.syncIfHost();
 
     if (!this.over && !this.online && this.turn === 'b') {
-      this._aiTimer = setTimeout(() => { if (!this.over) this.aiMove(); }, 460);
+      this._aiTimer = setTimeout(() => { if (!this.over) this.aiMove(); }, 420);
     }
   },
 
@@ -709,7 +793,7 @@ const ChessGame = {
      AI ALPHA-BETA MINIMAX + PIECE-SQUARE TABLES (4 LEVEL)
      ========================================================= */
   evalBoard(b) {
-    let score = 0; // Positif = unggul Hitam (AI), Negatif = unggul Putih
+    let score = 0;
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         const p = b[r][c];
@@ -803,7 +887,7 @@ const ChessGame = {
   },
 
   /* =========================================================
-     RENDER PAPAN 3D (CACHED) & BIDAK STAUNTON 3D VEKTOR
+     RENDER PAPAN 3D REALISTIS (SERAT KAYU / URAT MARMER + SLAB 3D)
      ========================================================= */
   rRect(ctx, x, y, w, h, r) {
     const rr = Math.min(r, w / 2, h / 2);
@@ -816,71 +900,199 @@ const ChessGame = {
     ctx.closePath();
   },
 
+  drawSquareTexture(ctx, x, y, cell, isLight, th, seed) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x, y, cell, cell);
+    ctx.clip();
+
+    if (th.kind === 'wood') {
+      // Serat kayu alami bergelombang (horizontal untuk petak terang, vertikal untuk gelap)
+      ctx.strokeStyle = isLight ? th.grainL : th.grainD;
+      ctx.lineWidth = 1.6;
+      const horiz = isLight;
+      for (let k = 0; k < 14; k++) {
+        const offset = (k / 14) * cell + ((seed * 17 + k * 7) % 5);
+        const amp = 2.5 + ((seed + k) % 4);
+        const freq = 0.045 + ((k % 3) * 0.012);
+        ctx.beginPath();
+        if (horiz) {
+          ctx.moveTo(x, y + offset);
+          ctx.bezierCurveTo(
+            x + cell * 0.33, y + offset + Math.sin(seed + k) * amp,
+            x + cell * 0.66, y + offset - Math.cos(seed + k * 1.4) * amp,
+            x + cell, y + offset + Math.sin(k * freq * 30) * 1.8
+          );
+        } else {
+          ctx.moveTo(x + offset, y);
+          ctx.bezierCurveTo(
+            x + offset + Math.sin(seed + k) * amp, y + cell * 0.33,
+            x + offset - Math.cos(seed + k * 1.3) * amp, y + cell * 0.66,
+            x + offset + Math.sin(k * freq * 30) * 1.8, y + cell
+          );
+        }
+        ctx.stroke();
+      }
+    } else {
+      // Urat batu marmer / zamrud alami menyilang
+      ctx.strokeStyle = isLight ? th.grainL : th.grainD;
+      for (let v = 0; v < 4; v++) {
+        const s = seed * 13 + v * 29;
+        ctx.lineWidth = v % 2 === 0 ? 2.2 : 1.1;
+        ctx.beginPath();
+        const sx = x + ((s * 19) % Math.floor(cell));
+        const sy = y;
+        ctx.moveTo(sx, sy);
+        ctx.bezierCurveTo(
+          x + ((s * 31) % Math.floor(cell)), y + cell * 0.35,
+          x + ((s * 47) % Math.floor(cell)), y + cell * 0.7,
+          x + ((s * 61) % Math.floor(cell)), y + cell
+        );
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  },
+
   buildBoardCache(W) {
     const key = `${W}_${this.themeId}_${this.isFlipped() ? 'F' : 'N'}`;
     if (this._boardCache && this._boardCacheKey === key) return;
-    const th = this.THEMES[this.themeId] || this.THEMES.mahogany;
-    const { pad, inner, cell } = this.boardMetrics(W);
+    const th = this.THEMES[this.themeId] || this.THEMES.walnut;
+    const { padX, padY, inner, cell, slabH } = this.boardMetrics(W);
+    const faceH = W - slabH;
 
     const off = document.createElement('canvas');
     off.width = W; off.height = W;
     const ctx = off.getContext('2d');
 
-    // 1. Bingkai Kayu/Marmer 3D Tebal + List Emas
-    const fg = ctx.createLinearGradient(0, 0, W, W);
-    fg.addColorStop(0, th.frame1); fg.addColorStop(0.5, th.frame2); fg.addColorStop(1, th.frame3);
-    ctx.fillStyle = fg;
-    ctx.fillRect(0, 0, W, W);
+    // 1. Sisi Ketebalan Papan 3D di Bawah (Front Wooden/Marble Slab)
+    this.rRect(ctx, 0, faceH - 26, W, slabH + 26, 20);
+    const slabG = ctx.createLinearGradient(0, faceH - 6, 0, W);
+    slabG.addColorStop(0, th.slab1);
+    slabG.addColorStop(0.55, th.frame3);
+    slabG.addColorStop(1, th.slab2);
+    ctx.fillStyle = slabG;
+    ctx.fill();
 
-    const gold = ctx.createLinearGradient(0, 0, W, W);
-    gold.addColorStop(0, '#fef08a'); gold.addColorStop(0.5, '#d97706'); gold.addColorStop(1, '#fef08a');
-    ctx.strokeStyle = gold;
-    ctx.lineWidth = 6;
-    this.rRect(ctx, 10, 10, W - 20, W - 20, 18);
+    // Garis kilap tipis di bibir depan papan
+    ctx.strokeStyle = 'rgba(254,240,138,0.28)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(18, faceH); ctx.lineTo(W - 18, faceH);
     ctx.stroke();
 
-    // Bayangan cekung papan dalam
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fillRect(pad - 6, pad - 6, inner + 12, inner + 12);
-    ctx.strokeStyle = 'rgba(253,224,71,0.75)';
-    ctx.lineWidth = 2.2;
-    ctx.strokeRect(pad - 3, pad - 3, inner + 6, inner + 6);
+    // 2. Permukaan Bingkai Atas Papan 3D
+    this.rRect(ctx, 0, 0, W, faceH, 20);
+    const fg = ctx.createLinearGradient(0, 0, W, faceH);
+    fg.addColorStop(0, th.frame1);
+    fg.addColorStop(0.48, th.frame2);
+    fg.addColorStop(1, th.frame3);
+    ctx.fillStyle = fg;
+    ctx.fill();
 
-    // 2. 64 Petak 3D Berkilau
+    // Tekstur serat halus di bingkai luar
+    ctx.save();
+    this.rRect(ctx, 0, 0, W, faceH, 20);
+    ctx.clip();
+    for (let y = 6; y < faceH; y += 9) {
+      ctx.strokeStyle = y % 18 === 0 ? 'rgba(255,230,190,0.04)' : 'rgba(0,0,0,0.08)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.bezierCurveTo(W * 0.35, y + Math.sin(y * 0.04) * 3, W * 0.7, y - Math.cos(y * 0.03) * 3, W, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Kilau bevel tepi kiri-atas bingkai
+    ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+    ctx.lineWidth = 3;
+    this.rRect(ctx, 2, 2, W - 4, faceH - 4, 19);
+    ctx.stroke();
+
+    // Garis Inlay Kuningan / Emas Metalik di bingkai luar
+    const gold = ctx.createLinearGradient(0, 0, W, faceH);
+    gold.addColorStop(0, '#fef9c3');
+    gold.addColorStop(0.28, '#d97706');
+    gold.addColorStop(0.55, '#fde047');
+    gold.addColorStop(0.82, '#92400e');
+    gold.addColorStop(1, '#fef08a');
+    ctx.strokeStyle = gold;
+    ctx.lineWidth = 3.5;
+    this.rRect(ctx, 11, 10, W - 22, faceH - 20, 14);
+    ctx.stroke();
+
+    // 4 Paku Ornamen Kuningan di sudut bingkai
+    for (const [ox, oy] of [[22, 20], [W - 22, 20], [22, faceH - 20], [W - 22, faceH - 20]]) {
+      ctx.beginPath(); ctx.arc(ox, oy + 1.5, 4.5, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fill();
+      const rg = ctx.createRadialGradient(ox - 1.5, oy - 1.5, 1, ox, oy, 4.5);
+      rg.addColorStop(0, '#fef9c3'); rg.addColorStop(0.6, '#eab308'); rg.addColorStop(1, '#78350f');
+      ctx.beginPath(); ctx.arc(ox, oy, 4.2, 0, Math.PI * 2); ctx.fillStyle = rg; ctx.fill();
+    }
+
+    // Cekungan gelap tempat dudukan 64 petak
+    ctx.fillStyle = 'rgba(0,0,0,0.68)';
+    ctx.fillRect(padX - 6, padY - 6, inner + 12, inner + 12);
+    ctx.strokeStyle = 'rgba(253,224,71,0.72)';
+    ctx.lineWidth = 2.2;
+    ctx.strokeRect(padX - 3, padY - 3, inner + 6, inner + 6);
+
+    // 3. 64 Petak Realistis dengan Serat/Urat & Micro-Bevel
     const flip = this.isFlipped();
     for (let vr = 0; vr < 8; vr++) {
       for (let vc = 0; vc < 8; vc++) {
         const r = flip ? 7 - vr : vr;
         const c = flip ? 7 - vc : vc;
         const isLight = (r + c) % 2 === 0;
-        const x = pad + vc * cell, y = pad + vr * cell;
+        const x = padX + vc * cell, y = padY + vr * cell;
+
         const sg = ctx.createLinearGradient(x, y, x + cell, y + cell);
         sg.addColorStop(0, isLight ? th.light1 : th.dark1);
         sg.addColorStop(1, isLight ? th.light2 : th.dark2);
         ctx.fillStyle = sg;
         ctx.fillRect(x, y, cell, cell);
 
-        // Bevel tipis 3D tiap kotak
-        ctx.strokeStyle = isLight ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.12)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1);
+        this.drawSquareTexture(ctx, x, y, cell, isLight, th, r * 11 + c * 7 + 3);
+
+        // Bevel tipis tiap petak
+        ctx.strokeStyle = isLight ? 'rgba(255,255,255,0.52)' : 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x + 1, y + cell - 1); ctx.lineTo(x + 1, y + 1); ctx.lineTo(x + cell - 1, y + 1);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+        ctx.beginPath();
+        ctx.moveTo(x + cell - 1, y + 1); ctx.lineTo(x + cell - 1, y + cell - 1); ctx.lineTo(x + 1, y + cell - 1);
+        ctx.stroke();
       }
     }
 
-    // 3. Koordinat a-h & 1-8
+    // 4. Pantulan Cahaya Studio Hangat (Sheen lembut di kiri-atas papan)
+    const sheen = ctx.createRadialGradient(padX + inner * 0.18, padY + inner * 0.15, 20, padX + inner * 0.45, padY + inner * 0.45, inner * 0.92);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.11)');
+    sheen.addColorStop(0.55, 'rgba(255,255,255,0.01)');
+    sheen.addColorStop(1, 'rgba(0,0,0,0.16)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(padX, padY, inner, inner);
+
+    // 5. Ukiran Koordinat a–h & 1–8
     ctx.save();
-    ctx.font = '800 15px "Orbitron","Plus Jakarta Sans",sans-serif';
+    ctx.font = '800 18px "Orbitron","Plus Jakarta Sans",sans-serif';
     ctx.fillStyle = th.coord;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0,0,0,0.65)';
+    ctx.shadowBlur = 3;
     const files = ['a','b','c','d','e','f','g','h'];
+    const botLabelY = padY + inner + (faceH - (padY + inner)) * 0.54;
     for (let i = 0; i < 8; i++) {
       const fChar = flip ? files[7 - i] : files[i];
       const rChar = flip ? String(i + 1) : String(8 - i);
-      ctx.fillText(fChar, pad + i * cell + cell / 2, W - pad * 0.45);
-      ctx.fillText(fChar, pad + i * cell + cell / 2, pad * 0.48);
-      ctx.fillText(rChar, pad * 0.46, pad + i * cell + cell / 2);
-      ctx.fillText(rChar, W - pad * 0.46, pad + i * cell + cell / 2);
+      ctx.fillText(fChar, padX + i * cell + cell / 2, botLabelY);
+      ctx.fillText(fChar, padX + i * cell + cell / 2, padY * 0.52);
+      ctx.fillText(rChar, padX * 0.5, padY + i * cell + cell / 2);
+      ctx.fillText(rChar, W - padX * 0.5, padY + i * cell + cell / 2);
     }
     ctx.restore();
 
@@ -888,150 +1100,323 @@ const ChessGame = {
     this._boardCacheKey = key;
   },
 
+  /* =========================================================
+     BIDAK STAUNTON 3D REALISTIS (SHADING BUBUTAN + BAYANGAN 2 LAPIS)
+     ========================================================= */
   drawPiece3D(ctx, cx, cy, piece, cell, isSel = false, lift = 0) {
     const isW = piece === piece.toUpperCase();
     const low = piece.toLowerCase();
-    const sc = (cell / 80) * (isSel ? 1.07 : 1.0);
-    const py = cy - lift - (isSel ? 5 : 0);
+    const sc = (cell / 92) * (isSel ? 1.07 : 1.0);
+    const py = cy + cell * 0.04 - lift - (isSel ? 8 : 0);
+
+    // Tinggi relatif untuk panjang bayangan jatuh (Raja/Menteri bayangannya lebih panjang)
+    const heightMap = { p: 0.78, r: 0.92, n: 1.0, b: 1.08, q: 1.18, k: 1.28 };
+    const hFactor = heightMap[low] || 1.0;
 
     ctx.save();
     ctx.translate(cx, py);
 
-    // Halo seleksi
+    // 1. Halo Seleksi Emas di Permukaan Papan
     if (isSel) {
-      ctx.beginPath(); ctx.arc(0, 2, cell * 0.44, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(253,224,71,0.32)'; ctx.fill();
-      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3; ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, 24 * sc + (isSel ? 8 : 0), 33 * sc, 13 * sc, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(253,224,71,0.34)';
+      ctx.fill();
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
     }
 
-    // Bayangan 3D jatuh di papan
+    // 2. Bayangan Jatuh Miring (Cast Shadow) ke kanan-bawah
+    const shadowAlpha = Math.max(0.18, 0.44 - lift * 0.005);
+    ctx.save();
+    ctx.translate((11 * hFactor + lift * 0.45) * sc, (26 + lift * 0.85) * sc);
+    ctx.rotate(0.24);
+    const csg = ctx.createRadialGradient(0, 0, 4 * sc, 0, 0, 32 * hFactor * sc);
+    csg.addColorStop(0, `rgba(0,0,0,${shadowAlpha})`);
+    csg.addColorStop(0.65, `rgba(0,0,0,${shadowAlpha * 0.55})`);
+    csg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = csg;
     ctx.beginPath();
-    ctx.ellipse(3 + lift * 0.2, 22 * sc + lift, 22 * sc, 9.5 * sc, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.48)';
+    ctx.ellipse(0, 0, 30 * hFactor * sc, 12.5 * sc, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 3. Bayangan Kontak Ambient Occlusion (tepat di bawah kaki bidak)
+    ctx.beginPath();
+    ctx.ellipse(0, (25.5 + lift * 0.65) * sc, 25 * sc, 8.8 * sc, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.22, 0.72 - lift * 0.01)})`;
     ctx.fill();
 
     ctx.scale(sc, sc);
 
-    // Warna 3D Gading (Putih) vs Obsidian Emas (Hitam)
-    const bodyGrad = ctx.createLinearGradient(-22, -32, 22, 24);
+    // 4. Material Silinder Bubutan 3D (Gading Hangat vs Eboni Obsidian Poles)
+    const cylGrad = ctx.createLinearGradient(-26, 0, 26, 0);
     if (isW) {
-      bodyGrad.addColorStop(0, '#ffffff');
-      bodyGrad.addColorStop(0.5, '#e2e8f0');
-      bodyGrad.addColorStop(1, '#94a3b8');
+      cylGrad.addColorStop(0.00, '#e8dbc2');
+      cylGrad.addColorStop(0.24, '#ffffff');
+      cylGrad.addColorStop(0.46, '#f9f2e3');
+      cylGrad.addColorStop(0.78, '#cbb792');
+      cylGrad.addColorStop(0.94, '#9a825e');
+      cylGrad.addColorStop(1.00, '#c4b08e'); // rim light kanan
     } else {
-      bodyGrad.addColorStop(0, '#64748b');
-      bodyGrad.addColorStop(0.42, '#1e293b');
-      bodyGrad.addColorStop(1, '#020617');
+      cylGrad.addColorStop(0.00, '#2a3342');
+      cylGrad.addColorStop(0.22, '#69788f'); // kilap utama eboni
+      cylGrad.addColorStop(0.42, '#222b38');
+      cylGrad.addColorStop(0.75, '#0c111a');
+      cylGrad.addColorStop(0.93, '#03050a');
+      cylGrad.addColorStop(1.00, '#3a475c'); // rim light perak tipis
     }
-    const baseDark = isW ? '#64748b' : '#020617';
-    const strokeCol = isW ? '#1e293b' : '#fde68a';
-    const accentCol = isW ? '#d97706' : '#fbbf24';
 
-    // Pedestal Silinder 3D Bawah
-    ctx.fillStyle = baseDark;
-    ctx.beginPath(); ctx.ellipse(0, 21, 21, 7.5, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = bodyGrad;
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 2.2;
+    const baseGrad = ctx.createLinearGradient(-26, 12, 26, 26);
+    if (isW) {
+      baseGrad.addColorStop(0, '#fffbf0');
+      baseGrad.addColorStop(0.55, '#d5c19c');
+      baseGrad.addColorStop(1, '#7c6543');
+    } else {
+      baseGrad.addColorStop(0, '#4d5b70');
+      baseGrad.addColorStop(0.45, '#171f2b');
+      baseGrad.addColorStop(1, '#020408');
+    }
+
+    const outlineCol = isW ? '#433018' : '#cbd5e1';
+    const outlineW = isW ? 2.1 : 1.7;
+    const goldAcc = isW ? '#b45309' : '#f59e0b';
+    const goldHi = isW ? '#fde047' : '#fef08a';
+
     ctx.lineJoin = 'round';
-    ctx.beginPath(); ctx.ellipse(0, 17, 20, 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.lineCap = 'round';
 
-    // Siluet Badan per Jenis Bidak
-    ctx.fillStyle = bodyGrad;
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 2.2;
+    // Lapisan Felt Hijau Tua tipis di bawah pedestal (khas bidak kayu turnamen asli)
+    ctx.fillStyle = '#064e3b';
+    ctx.beginPath(); ctx.ellipse(0, 25.5, 24.5, 7.6, 0, 0, Math.PI * 2); ctx.fill();
+
+    // Pedestal Bawah Berundak 2 Tingkat
+    ctx.fillStyle = baseGrad;
+    ctx.strokeStyle = outlineCol;
+    ctx.lineWidth = outlineW;
+    ctx.beginPath(); ctx.ellipse(0, 23, 24.5, 7.8, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // Undakan kedua + cincin torus pedestal
+    ctx.fillStyle = cylGrad;
+    ctx.beginPath();
+    ctx.moveTo(-22.5, 21.5);
+    ctx.quadraticCurveTo(-22, 14, -18.5, 12.5);
+    ctx.lineTo(18.5, 12.5);
+    ctx.quadraticCurveTo(22, 14, 22.5, 21.5);
+    ctx.quadraticCurveTo(0, 26.5, -22.5, 21.5);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+
+    ctx.beginPath(); ctx.ellipse(0, 13.2, 18.8, 5.2, 0, 0, Math.PI * 2);
+    ctx.fillStyle = cylGrad; ctx.fill(); ctx.stroke();
+
+    // 5. Siluet & Ukiran Detail Tiap Jenis Bidak Staunton
+    ctx.fillStyle = cylGrad;
+    ctx.strokeStyle = outlineCol;
+    ctx.lineWidth = outlineW;
 
     if (low === 'p') {
+      // Batang cekung Pion
       ctx.beginPath();
-      ctx.moveTo(-14, 15);
-      ctx.quadraticCurveTo(-10, 2, -6, -6);
-      ctx.lineTo(6, -6);
-      ctx.quadraticCurveTo(10, 2, 14, 15);
+      ctx.moveTo(-15.5, 12.5);
+      ctx.bezierCurveTo(-11, 2, -7.5, -5, -6.2, -11);
+      ctx.lineTo(6.2, -11);
+      ctx.bezierCurveTo(7.5, -5, 11, 2, 15.5, 12.5);
+      ctx.quadraticCurveTo(0, 15.5, -15.5, 12.5);
       ctx.closePath();
       ctx.fill(); ctx.stroke();
-      // Kerah & Kepala Pion
-      ctx.beginPath(); ctx.ellipse(0, -6, 10, 3.8, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, -17, 10.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      // Cincin kerah 3D
+      ctx.beginPath(); ctx.ellipse(0, -11, 11.5, 4.1, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      // Kepala bola 3D dengan radial specular
+      const headG = ctx.createRadialGradient(-4.5, -26, 2, 0, -22, 13.5);
+      if (isW) {
+        headG.addColorStop(0, '#ffffff');
+        headG.addColorStop(0.55, '#f2e4c9');
+        headG.addColorStop(1, '#987e59');
+      } else {
+        headG.addColorStop(0, '#8091ab');
+        headG.addColorStop(0.4, '#242f3f');
+        headG.addColorStop(1, '#04070d');
+      }
+      ctx.fillStyle = headG;
+      ctx.beginPath(); ctx.arc(0, -22.5, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     } else if (low === 'r') {
+      // Menara Benteng
       ctx.beginPath();
-      ctx.moveTo(-16, 15); ctx.lineTo(-13, -14); ctx.lineTo(13, -14); ctx.lineTo(16, 15);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Menara Benteng bergerigi
-      ctx.beginPath();
-      ctx.moveTo(-16, -13); ctx.lineTo(-16, -26); ctx.lineTo(-9, -26); ctx.lineTo(-9, -20);
-      ctx.lineTo(-3.5, -20); ctx.lineTo(-3.5, -26); ctx.lineTo(3.5, -26); ctx.lineTo(3.5, -20);
-      ctx.lineTo(9, -20); ctx.lineTo(9, -26); ctx.lineTo(16, -26); ctx.lineTo(16, -13);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-    } else if (low === 'n') {
-      ctx.beginPath();
-      ctx.moveTo(-15, 15);
-      ctx.quadraticCurveTo(-14, -4, -10, -14);
-      ctx.lineTo(-14, -22);
-      ctx.lineTo(-5, -26);
-      ctx.lineTo(-2, -31);
-      ctx.quadraticCurveTo(8, -28, 15, -16);
-      ctx.quadraticCurveTo(19, -9, 13, -5);
-      ctx.lineTo(5, -7);
-      ctx.quadraticCurveTo(8, 3, 14, 15);
+      ctx.moveTo(-16.5, 12.5);
+      ctx.bezierCurveTo(-14.5, 0, -13.5, -8, -13, -17);
+      ctx.lineTo(13, -17);
+      ctx.bezierCurveTo(13.5, -8, 14.5, 0, 16.5, 12.5);
+      ctx.quadraticCurveTo(0, 15.5, -16.5, 12.5);
       ctx.closePath();
       ctx.fill(); ctx.stroke();
-      // Mata & Surai Kuda
-      ctx.fillStyle = accentCol;
-      ctx.beginPath(); ctx.arc(4, -17, 2.3, 0, Math.PI * 2); ctx.fill();
-    } else if (low === 'b') {
+
+      // Garis ukiran batu vertikal halus
+      ctx.strokeStyle = isW ? 'rgba(120,86,44,0.28)' : 'rgba(203,213,225,0.22)';
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.moveTo(-15, 15);
-      ctx.quadraticCurveTo(-10, 0, -6, -8);
-      ctx.lineTo(6, -8);
-      ctx.quadraticCurveTo(10, 0, 15, 15);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.moveTo(-6, -15); ctx.lineTo(-7.5, 12);
+      ctx.moveTo(6, -15); ctx.lineTo(7.5, 12);
+      ctx.stroke();
+
+      // Cincin atas menara
+      ctx.fillStyle = cylGrad; ctx.strokeStyle = outlineCol; ctx.lineWidth = outlineW;
+      ctx.beginPath(); ctx.ellipse(0, -17, 16.5, 4.4, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      // Mahkota Benteng 3 Merlon (bergerigi 3D)
+      ctx.beginPath();
+      ctx.moveTo(-17, -17); ctx.lineTo(-17, -31.5); ctx.lineTo(-9.5, -31.5); ctx.lineTo(-9.5, -25);
+      ctx.lineTo(-3.5, -25); ctx.lineTo(-3.5, -31.5); ctx.lineTo(3.5, -31.5); ctx.lineTo(3.5, -25);
+      ctx.lineTo(9.5, -25); ctx.lineTo(9.5, -31.5); ctx.lineTo(17, -31.5); ctx.lineTo(17, -17);
+      ctx.quadraticCurveTo(0, -14, -17, -17);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    } else if (low === 'n') {
+      // Kuda Staunton Realistis (leher melengkung, surai bergerigi, rahang & moncong)
+      ctx.beginPath();
+      ctx.moveTo(-16.5, 12.5);
+      ctx.bezierCurveTo(-17.5, -1, -15, -12, -11.5, -20.5);
+      ctx.lineTo(-14.5, -24);
+      ctx.lineTo(-8.5, -27.5);
+      ctx.lineTo(-11, -34.5); // telinga belakang
+      ctx.lineTo(-3.5, -31.5);
+      ctx.lineTo(0.5, -36.5); // telinga depan
+      ctx.lineTo(4.5, -30.5);
+      ctx.bezierCurveTo(12, -26, 19.5, -17.5, 19, -11.5); // dahi & batang hidung
+      ctx.bezierCurveTo(18.5, -7.5, 14.5, -5.5, 11.5, -7.5); // moncong
+      ctx.lineTo(6.5, -9.5); // lekuk rahang
+      ctx.bezierCurveTo(4, -5.5, 7.5, 1, 15.5, 12.5);
+      ctx.quadraticCurveTo(0, 15.8, -16.5, 12.5);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // Garis ukiran surai & otot rahang
+      ctx.strokeStyle = isW ? 'rgba(90,62,28,0.45)' : 'rgba(203,213,225,0.35)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-8, -23); ctx.quadraticCurveTo(-12.5, -12, -11, 5);
+      ctx.moveTo(4, -15); ctx.quadraticCurveTo(9, -13, 13.5, -10.5);
+      ctx.stroke();
+
+      // Mata ekspresif & lubang hidung
+      ctx.fillStyle = goldHi;
+      ctx.beginPath(); ctx.arc(5.2, -22, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = isW ? '#291c0d' : '#020617';
+      ctx.beginPath(); ctx.arc(5.6, -22, 1.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(15.2, -11.2, 1.3, 0, Math.PI * 2); ctx.fill();
+    } else if (low === 'b') {
+      // Batang tinggi Gajah
+      ctx.beginPath();
+      ctx.moveTo(-16, 12.5);
+      ctx.bezierCurveTo(-11.5, 0, -8, -8, -6.5, -14);
+      ctx.lineTo(6.5, -14);
+      ctx.bezierCurveTo(8, -8, 11.5, 0, 16, 12.5);
+      ctx.quadraticCurveTo(0, 15.5, -16, 12.5);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // Cincin leher ganda
+      ctx.beginPath(); ctx.ellipse(0, -14, 11.5, 3.8, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
       // Topi Miter Gajah
       ctx.beginPath();
-      ctx.moveTo(0, -31);
-      ctx.bezierCurveTo(14, -22, 13, -10, 7, -7);
-      ctx.lineTo(-7, -7);
-      ctx.bezierCurveTo(-13, -10, -14, -22, 0, -31);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-3, -21); ctx.lineTo(6, -13); ctx.strokeStyle = accentCol; ctx.lineWidth = 2.4; ctx.stroke();
-      ctx.fillStyle = accentCol; ctx.beginPath(); ctx.arc(0, -33, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.moveTo(0, -37);
+      ctx.bezierCurveTo(15.5, -27, 14.5, -15.5, 8, -13);
+      ctx.lineTo(-8, -13);
+      ctx.bezierCurveTo(-14.5, -15.5, -15.5, -27, 0, -37);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // Belahan diagonal terukir khas Gajah Staunton
+      ctx.strokeStyle = isW ? '#6b441a' : '#f59e0b';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(-2.5, -27); ctx.lineTo(8.5, -18.5); ctx.stroke();
+
+      // Finial bola puncak
+      ctx.fillStyle = cylGrad; ctx.strokeStyle = outlineCol; ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(0, -40, 3.8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     } else if (low === 'q') {
+      // Batang ramping Menteri
       ctx.beginPath();
-      ctx.moveTo(-16, 15);
-      ctx.quadraticCurveTo(-11, -1, -8, -11);
-      ctx.lineTo(8, -11);
-      ctx.quadraticCurveTo(11, -1, 16, 15);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Mahkota Menteri 5 Puncak
+      ctx.moveTo(-17, 12.5);
+      ctx.bezierCurveTo(-12.5, -1, -9, -10, -7.5, -17);
+      ctx.lineTo(7.5, -17);
+      ctx.bezierCurveTo(9, -10, 12.5, -1, 17, 12.5);
+      ctx.quadraticCurveTo(0, 15.8, -17, 12.5);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // Cincin leher Menteri
+      ctx.beginPath(); ctx.ellipse(0, -17, 12.8, 4.1, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      // Kubah dalam mahkota
+      ctx.beginPath(); ctx.arc(0, -25, 8.5, Math.PI, 0); ctx.fill(); ctx.stroke();
+
+      // Mahkota 5 Puncak melengkung keluar
       ctx.beginPath();
-      ctx.moveTo(-13, -10); ctx.lineTo(-17, -26); ctx.lineTo(-8, -17);
-      ctx.lineTo(-5, -30); ctx.lineTo(0, -18);
-      ctx.lineTo(5, -30); ctx.lineTo(8, -17);
-      ctx.lineTo(17, -26); ctx.lineTo(13, -10);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = accentCol;
-      for (const [px, py] of [[-17,-27],[-5,-31],[5,-31],[17,-27]]) {
-        ctx.beginPath(); ctx.arc(px, py, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.moveTo(-12.5, -17);
+      ctx.lineTo(-19.5, -33);
+      ctx.lineTo(-9.5, -24);
+      ctx.lineTo(-6, -38);
+      ctx.lineTo(0, -25.5);
+      ctx.lineTo(6, -38);
+      ctx.lineTo(9.5, -24);
+      ctx.lineTo(19.5, -33);
+      ctx.lineTo(12.5, -17);
+      ctx.quadraticCurveTo(0, -14.5, -12.5, -17);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // 5 Mutiara Emas di puncak mahkota
+      for (const [px, py] of [[-19.5,-34.5],[-6,-39.5],[0,-35.5],[6,-39.5],[19.5,-34.5]]) {
+        ctx.fillStyle = goldHi;
+        ctx.strokeStyle = goldAcc;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(px, py, 2.7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
     } else if (low === 'k') {
+      // Batang kokoh Raja
       ctx.beginPath();
-      ctx.moveTo(-17, 15);
-      ctx.quadraticCurveTo(-11, -2, -8, -14);
-      ctx.lineTo(8, -14);
-      ctx.quadraticCurveTo(11, -2, 17, 15);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      // Mahkota & Salib Raja Emas
-      ctx.beginPath(); ctx.ellipse(0, -15, 13, 5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = accentCol;
+      ctx.moveTo(-18, 12.5);
+      ctx.bezierCurveTo(-13, -2, -9.5, -11, -8, -19);
+      ctx.lineTo(8, -19);
+      ctx.bezierCurveTo(9.5, -11, 13, -2, 18, 12.5);
+      ctx.quadraticCurveTo(0, 16, -18, 12.5);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // Cincin kerah ganda Raja
+      ctx.beginPath(); ctx.ellipse(0, -19, 13.8, 4.3, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      // Mahkota melebar khas Raja Staunton
+      ctx.beginPath();
+      ctx.moveTo(-11.5, -19.5);
+      ctx.quadraticCurveTo(-16.5, -28, -12, -33);
+      ctx.quadraticCurveTo(0, -37.5, 12, -33);
+      ctx.quadraticCurveTo(16.5, -28, 11.5, -19.5);
+      ctx.quadraticCurveTo(0, -17, -11.5, -19.5);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+
+      // Salib Imperial Emas 3D di puncak Raja
+      const crossG = ctx.createLinearGradient(-9, -50, 9, -32);
+      crossG.addColorStop(0, '#fef9c3');
+      crossG.addColorStop(0.5, '#f59e0b');
+      crossG.addColorStop(1, '#92400e');
+      ctx.fillStyle = crossG;
       ctx.strokeStyle = isW ? '#78350f' : '#fef08a';
-      ctx.lineWidth = 1.6;
-      ctx.fillRect(-2.8, -35, 5.6, 18); ctx.strokeRect(-2.8, -35, 5.6, 18);
-      ctx.fillRect(-8.5, -29.5, 17, 5.2); ctx.strokeRect(-8.5, -29.5, 17, 5.2);
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(-2.9, -49.5, 5.8, 17); ctx.strokeRect(-2.9, -49.5, 5.8, 17);
+      ctx.fillRect(-8.8, -44.2, 17.6, 5.4); ctx.strokeRect(-8.8, -44.2, 17.6, 5.4);
     }
 
-    // Kilau specular halus di badan bidak
+    // 6. Kilau Specular Vertikal Halus di sisi kiri bidak
     ctx.beginPath();
-    ctx.ellipse(-5, -14, 3.2, 6.5, -0.35, 0, Math.PI * 2);
-    ctx.fillStyle = isW ? 'rgba(255,255,255,0.55)' : 'rgba(255,255,255,0.22)';
+    ctx.ellipse(-6.5, -6, 2.5, 13, -0.14, 0, Math.PI * 2);
+    ctx.fillStyle = isW ? 'rgba(255,255,255,0.62)' : 'rgba(255,255,255,0.22)';
     ctx.fill();
 
     ctx.restore();
@@ -1043,13 +1428,13 @@ const ChessGame = {
     this.buildBoardCache(W);
     ctx.drawImage(this._boardCache, 0, 0);
 
-    const { pad, cell } = this.boardMetrics(W);
+    const { padX, padY, cell } = this.boardMetrics(W);
     const flip = this.isFlipped();
-    const sqRect = (r, c) => [pad + (flip ? 7 - c : c) * cell, pad + (flip ? 7 - r : r) * cell];
+    const sqRect = (r, c) => [padX + (flip ? 7 - c : c) * cell, padY + (flip ? 7 - r : r) * cell];
 
     // 1. Highlight Langkah Terakhir
     if (this._lastMove) {
-      ctx.fillStyle = 'rgba(250,204,21,0.32)';
+      ctx.fillStyle = 'rgba(250,204,21,0.34)';
       const [fx, fy] = sqRect(this._lastMove.fr, this._lastMove.fc);
       const [tx, ty] = sqRect(this._lastMove.tr, this._lastMove.tc);
       ctx.fillRect(fx, fy, cell, cell);
@@ -1061,8 +1446,9 @@ const ChessGame = {
       const kp = this.findKing(this.board, this.turn);
       if (kp) {
         const [kx, ky] = this.cellCenter(kp[0], kp[1], W);
-        const rg = ctx.createRadialGradient(kx, ky, 5, kx, ky, cell * 0.56);
-        rg.addColorStop(0, 'rgba(239,68,68,0.88)');
+        const rg = ctx.createRadialGradient(kx, ky, 8, kx, ky, cell * 0.62);
+        rg.addColorStop(0, 'rgba(239,68,68,0.94)');
+        rg.addColorStop(0.65, 'rgba(220,38,38,0.45)');
         rg.addColorStop(1, 'rgba(239,68,68,0)');
         ctx.fillStyle = rg;
         const [rx, ry] = sqRect(kp[0], kp[1]);
@@ -1074,12 +1460,14 @@ const ChessGame = {
     for (const m of this.validMoves) {
       const [mx, my] = this.cellCenter(m.tr, m.tc, W);
       if (m.cap) {
-        ctx.beginPath(); ctx.arc(mx, my, cell * 0.42, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(244,63,94,0.92)'; ctx.lineWidth = 5; ctx.stroke();
+        ctx.beginPath(); ctx.arc(mx, my, cell * 0.43, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(244,63,94,0.92)'; ctx.lineWidth = 7; ctx.stroke();
       } else {
-        ctx.beginPath(); ctx.arc(mx, my, cell * 0.17, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(56,189,248,0.85)'; ctx.fill();
-        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.beginPath(); ctx.arc(mx, my, cell * 0.16, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(15,23,42,0.42)'; ctx.fill();
+        ctx.beginPath(); ctx.arc(mx, my, cell * 0.13, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(56,189,248,0.92)'; ctx.fill();
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.stroke();
       }
     }
 
@@ -1090,14 +1478,16 @@ const ChessGame = {
       const [x, y] = this.cellCenter(fx.r, fx.c, W);
       ctx.save();
       ctx.globalAlpha = 1 - t;
-      ctx.beginPath(); ctx.arc(x, y, 14 + t * 38, 0, Math.PI * 2);
-      ctx.strokeStyle = fx.color; ctx.lineWidth = 6 * (1 - t); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, 18 + t * 50, 0, Math.PI * 2);
+      ctx.strokeStyle = fx.color; ctx.lineWidth = 8 * (1 - t); ctx.stroke();
       ctx.restore();
     }
 
-    // 5. Gambar Semua Bidak Statis
-    for (let r = 0; r < 8; r++) {
-      for (let c = 0; c < 8; c++) {
+    // 5. Gambar Bidak dari baris atas ke bawah (depth sorting agar bidak depan menimpa bagian atas bidak belakang secara alami)
+    for (let vr = 0; vr < 8; vr++) {
+      for (let vc = 0; vc < 8; vc++) {
+        const r = flip ? 7 - vr : vr;
+        const c = flip ? 7 - vc : vc;
         const p = this.board[r][c];
         if (!p) continue;
         if (this._anim && this._anim.tr === r && this._anim.tc === c) continue;
@@ -1107,7 +1497,7 @@ const ChessGame = {
       }
     }
 
-    // 6. Bidak Sedang Bergerak / Melompat
+    // 6. Bidak Sedang Meluncur / Melompat
     if (this._anim) {
       const t = Math.min(1, (now - this._anim.start) / this._anim.dur);
       const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -1115,33 +1505,44 @@ const ChessGame = {
       const [x2, y2] = this.cellCenter(this._anim.tr, this._anim.tc, W);
       const ax = x1 + (x2 - x1) * ease;
       const ay = y1 + (y2 - y1) * ease;
-      const lift = Math.sin(t * Math.PI) * (this._anim.isKnight ? 32 : (this._anim.isCap ? 20 : 8));
+      const lift = Math.sin(t * Math.PI) * (this._anim.isKnight ? 46 : (this._anim.isCap ? 26 : 12));
       this.drawPiece3D(ctx, ax, ay, this._anim.piece, cell, false, lift);
     }
   },
 
   updateHud() {
-    const p1 = document.getElementById('chP1Lbl');
-    const p2 = document.getElementById('chP2Lbl');
-    if (p1) p1.textContent = this.playerName('w');
-    if (p2) p2.textContent = this.playerName('b');
+    const flip = this.isFlipped();
+    const topCol = flip ? 'w' : 'b';
+    const botCol = flip ? 'b' : 'w';
+
+    const sym = { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', P:'♙', N:'♘', B:'♗', R:'♖', Q:'♕' };
+    const scoreSide = (list) => list.reduce((s, p) => s + Math.round((this.VAL[p.toLowerCase()] || 0) / 100), 0);
+    const diffW = scoreSide(this.captured.w) - scoreSide(this.captured.b);
+
+    const setBar = (prefix, col) => {
+      const bar = document.getElementById(prefix + 'Bar');
+      const dot = document.getElementById(prefix + 'Dot');
+      const nm = document.getElementById(prefix + 'Name');
+      const caps = document.getElementById(prefix + 'Caps');
+      const mat = document.getElementById(prefix + 'Mat');
+      if (bar) bar.classList.toggle('active-turn', !this.over && this.turn === col);
+      if (dot) dot.className = 'chess-p-dot ' + col;
+      if (nm) nm.textContent = this.playerName(col);
+      if (caps) caps.textContent = this.captured[col].map(p => sym[p] || '').join('');
+      const adv = col === 'w' ? diffW : -diffW;
+      if (mat) {
+        if (adv > 0) { mat.textContent = '+' + adv; mat.style.display = 'inline-block'; }
+        else { mat.style.display = 'none'; }
+      }
+    };
+    setBar('chTop', topCol);
+    setBar('chBot', botCol);
 
     const turnEl = document.getElementById('arenaTurnInfo');
     if (turnEl) {
       const colDot = this.turn === 'w' ? '#f8fafc' : '#94a3b8';
-      turnEl.innerHTML = `<span style="color:${colDot}">●</span> Giliran: ${this.playerName(this.turn)}`;
+      turnEl.innerHTML = `<span style="color:${colDot}">●</span> ${this.playerName(this.turn)}`;
     }
-
-    const sym = { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', P:'♙', N:'♘', B:'♗', R:'♖', Q:'♕' };
-    const cw = document.getElementById('chCapW');
-    const cb = document.getElementById('chCapB');
-    if (cw) cw.textContent = this.captured.w.length ? this.captured.w.map(p => sym[p] || '').join('') : '-';
-    if (cb) cb.textContent = this.captured.b.length ? this.captured.b.map(p => sym[p] || '').join('') : '-';
-
-    const scoreSide = (list) => list.reduce((s, p) => s + Math.round((this.VAL[p.toLowerCase()] || 0) / 100), 0);
-    const diff = scoreSide(this.captured.w) - scoreSide(this.captured.b);
-    const md = document.getElementById('chMatDiff');
-    if (md) md.textContent = diff === 0 ? 'Seimbang' : (diff > 0 ? `Putih +${diff}` : `Hitam +${Math.abs(diff)}`);
 
     const note = document.getElementById('chStatusNote');
     const drawBtn = document.getElementById('chDrawNextBtn');
@@ -1153,7 +1554,7 @@ const ChessGame = {
     } else {
       if (drawBtn) drawBtn.style.display = 'none';
       if (note) {
-        const chk = !this.over && this.inCheck(this.board, this.turn) ? ' • <b style="color:#fb7185">SKAK!</b>' : '';
+        const chk = !this.over && this.inCheck(this.board, this.turn) ? ' • <b style="color:#fb7185">⚠️ SKAK!</b>' : '';
         note.innerHTML = `${!this.online ? `🤖 AI: <b style="color:#fbbf24">${this.aiTierLabel()}</b> • ` : ''}Putih jalan duluan • Rokade, En Passant &amp; Promosi aktif${chk}`;
       }
     }
