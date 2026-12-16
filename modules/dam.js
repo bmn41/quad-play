@@ -425,6 +425,7 @@ const DamGame = {
       }
     }
     this.finishChain();
+     },
   finishChain() {
     clearTimeout(this._aiTimer);
     this.chainPiece = null; this.selected = null; this.validMoves = [];
