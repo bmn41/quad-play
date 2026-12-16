@@ -82,6 +82,13 @@ body.force-portrait .game-workspace{flex-direction:column!important}
 .game-card.card-ludo{border-color:rgba(99,102,241,.48)}
 .game-card.card-jenderal{border-color:rgba(244,63,94,.45)}
 .game-card.card-uno{border-color:rgba(250,204,21,.52)}
+  .game-card.card-catur{border-color:rgba(56,189,248,.52)}
+
+/* MODE FULL LAYAR KHUSUS CATUR 3D */
+body.chess-fullscreen .topbar{display:none!important}
+body.chess-fullscreen #screenGame{padding:4px 6px}
+body.chess-fullscreen .game-header{margin-bottom:4px;padding:4px 8px;min-height:38px}
+body.chess-fullscreen .game-workspace{gap:0;padding:0;overflow:hidden}
 .game-art{height:132px;border-radius:18px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -14px 26px rgba(0,0,0,.45),0 6px 14px rgba(0,0,0,.35)}
 .game-art svg{width:100%;height:100%;display:block;filter:drop-shadow(0 8px 14px rgba(0,0,0,.42));transition:transform .28s ease}
 .game-card:hover .game-art svg{transform:scale(1.05) translateY(-2px)}
@@ -2370,6 +2377,10 @@ startGame(game, opts = {}) {
     this.lastOpts = opts;
     document.getElementById('arenaTitle').textContent = mod.title || game.toUpperCase();
     document.getElementById('arenaRoundBadge').textContent = `Ronde ${State.roundNumber}`;
+  document.getElementById('arenaTitle').textContent = mod.title || game.toUpperCase();
+    document.getElementById('arenaRoundBadge').textContent = `Ronde ${State.roundNumber}`;
+    document.body.classList.toggle('chess-fullscreen', game === 'catur');
+    UI.showScreen('screenGame');
     UI.showScreen('screenGame');
     mod.init(opts);
     if (opts.online && State.isHost) {
@@ -2379,6 +2390,8 @@ startGame(game, opts = {}) {
   },
   exitToLobby(skipClose = false) {
     GameModules.get(State.activeGame)?.destroy?.();
+    document.body.classList.remove('chess-fullscreen');
+    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (_) {} }
     if (!skipClose && State.roomCode) Net.closeCurrentRoom();
     State.activeGame = null;
     State.roundNumber = 1;
@@ -2510,6 +2523,6 @@ document.addEventListener('DOMContentLoaded', () => App.init());
 <script src="./modules/ludo.js?v=4"></script>
 <script src="./modules/jenderal.js?v=3"></script>
 <script src="./modules/uno.js?v=2"></script>
-  <script src="./modules/catur.js?v=1"></script>
+  <script src="./modules/catur.js?v=2"></script>
 </body>
 </html>
