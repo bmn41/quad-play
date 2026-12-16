@@ -1,10 +1,10 @@
 /* =========================================================
-   MODUL GAME 3: LUDO 3D REALISTIS & ANTI-LAG MABAR
-   - Bidak Kerucut Plastik 3D Glossy (Hidup, Depth-Sorted, Idle Bounce)
-   - Dadu Kubus 3D 6-Sisi Fisik + Pantulan & Efek Suara Dadu Realistis
-   - Gerakan Bidak Parabola Squash & Stretch + Animasi Terpental ke Base
-   - Anti-Lag Mabar: turnSeq Idempotent, Sync Animasi Tamu & Auto-Recovery
-   - Dual Board: Klasik 4 Warna (2–4 org) & Pizza 6 Sudut (5–6 org)
+   MODUL GAME 3: LUDO 3D FULL-LAYAR, AUTO-ROTATE KIRI BAWAH & ANTI-LAG
+   - Full Viewport 100vw x 100dvh (HP Portrait & Laptop/Landscape)
+   - Sudut Pandang Pribadi: Bidak SETIAP Pemain Selalu di Kiri Bawah (2–6 Orang)
+   - Bidak Kerucut Plastik 3D Glossy Tegak + Depth-Sorted + Idle Bounce
+   - Dadu Kubus 3D 6-Sisi Fisik + Pantulan & Suara Realistis
+   - Anti-Lag Mabar: turnSeq Idempotent, Sync Animasi & Auto-Recovery
    ========================================================= */
 const LudoGame = {
   title: 'LUDO ARENA 3D',
@@ -29,8 +29,12 @@ const LudoGame = {
   _netUnlockTimer: null,
   _raf: null,
   _idleRaf: null,
+  _ro: null,
+  _onFsChange: null,
+  _onOrient: null,
+  _lastBoardPx: 0,
   _boardCache: null,
-  _boardCacheType: '',
+  _boardCacheKey: '',
   _animState: null,
   _flyBacks: [],
   _fx: [],
@@ -41,7 +45,7 @@ const LudoGame = {
   _lastMoveId: 0,
   _audioCtx: null,
 
-  // Palet 4 Warna Klasik (glossy cerah seperti bidak plastik 3D)
+  // Palet 4 Warna Klasik
   PAL_4: [
     { name: 'Merah',  hex: '#ef4444', hi: '#ff9a9a', light: '#f87171', mid: '#dc2626', dark: '#7f1d1d', rim: '#fecaca', angle: Math.PI },
     { name: 'Biru',   hex: '#0ea5e9', hi: '#9be7ff', light: '#38bdf8', mid: '#0284c7', dark: '#07486e', rim: '#bae6fd', angle: -Math.PI / 2 },
@@ -73,6 +77,15 @@ const LudoGame = {
     clearTimeout(this._netUnlockTimer);
     cancelAnimationFrame(this._raf);
     cancelAnimationFrame(this._idleRaf);
+    if (this._ro) { this._ro.disconnect(); this._ro = null; }
+    if (this._onFsChange) {
+      document.removeEventListener('fullscreenchange', this._onFsChange);
+      this._onFsChange = null;
+    }
+    if (this._onOrient) {
+      window.removeEventListener('orientationchange', this._onOrient);
+      this._onOrient = null;
+    }
     this.rolling = false;
     this.animating = false;
     this._waitingNet = false;
@@ -81,7 +94,48 @@ const LudoGame = {
     this._fx = [];
   },
 
-  /* --- EFEK SUARA REALISTIS (KOCOK DADU KAYU & LANGKAH BIDAK PLASTIK) --- */
+  /* =========================================================
+     SUDUT PANDANG PRIBADI (BIDAK SENDIRI SELALU DI KIRI BAWAH)
+     ========================================================= */
+  mySeatIndex() {
+    if (!this.online) return 0;
+    if (State.user && Array.isArray(State.roomPlayers) && State.roomPlayers.length) {
+      const idx = State.roomPlayers.findIndex(p => p.id === State.user.userId);
+      if (idx >= 0) State.seatIndex = idx;
+    }
+    const maxIdx = Math.max(0, (this.players?.length || 1) - 1);
+    return Math.max(0, Math.min(maxIdx, Number(State.seatIndex || 0)));
+  },
+
+  getViewAngle() {
+    const me = this.players[this.mySeatIndex()];
+    if (!me) return 0;
+    if (this.boardType === 'classic4') {
+      // Di Classic 4, sektor 3 berada di Kiri Bawah
+      return ((3 - me.sector) * Math.PI) / 2;
+    }
+    // Di Pizza 6, sektor 1 (yardAng = 120°) berada di Kiri Bawah
+    return ((1 - me.sector) * Math.PI) / 3;
+  },
+
+  toViewXY(pt, W) {
+    const ang = this.getViewAngle();
+    if (Math.abs(ang) < 1e-6) return [pt[0], pt[1]];
+    const cx = W / 2, cy = W / 2;
+    const dx = pt[0] - cx, dy = pt[1] - cy;
+    const ca = Math.cos(ang), sa = Math.sin(ang);
+    return [cx + dx * ca - dy * sa, cy + dx * sa + dy * ca];
+  },
+
+  viewStepXY(sector, step, ti, W) {
+    return this.toViewXY(this.stepXY(sector, step, ti, W), W);
+  },
+
+  boardSize() {
+    return document.getElementById('ludoCanvas')?.width || 900;
+  },
+
+  /* --- EFEK SUARA REALISTIS (KOCOK DADU & LANGKAH BIDAK PLASTIK) --- */
   playDiceAudio() {
     try {
       const ctx = this._audioCtx || (this._audioCtx = new (window.AudioContext || window.webkitAudioContext)());
@@ -123,29 +177,87 @@ const LudoGame = {
     } catch (_) { SFX.move(); }
   },
 
-  injectDiceStyles() {
+  injectStyles() {
     const old = document.getElementById('ludo3dStyle');
     if (old) old.remove();
     const st = document.createElement('style');
     st.id = 'ludo3dStyle';
     st.textContent = `
-      .ludo-dice-bar{display:flex;align-items:center;justify-content:center;gap:14px;padding:4px 2px}
-      .ldice-stage{width:64px;height:64px;perspective:420px;position:relative;display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}
-      .ldice-shadow{position:absolute;bottom:2px;width:44px;height:12px;border-radius:50%;background:radial-gradient(ellipse,rgba(0,0,0,.62),rgba(0,0,0,0) 72%);transition:transform .2s,opacity .2s;pointer-events:none}
+      /* FULL VIEWPORT GRID LUDO 3D — OTOMATIS PORTRAIT (HP) & LANDSCAPE (LAPTOP/HP MIRING) */
+      .ludo-fs-grid{
+        width:100%;height:100%;display:grid;overflow:hidden;
+        padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+        grid-template-columns:1fr;
+        grid-template-rows:auto auto minmax(0,1fr) auto;
+        grid-template-areas:"topbar" "roster" "board" "dock";
+      }
+
+      /* TOPBAR ULTRA-SLIM */
+      .ludo-topbar{
+        grid-area:topbar;display:flex;align-items:center;justify-content:space-between;gap:5px;
+        padding:5px 8px;background:rgba(8,14,34,.92);border-bottom:1px solid rgba(56,189,248,.22);z-index:10;
+      }
+      .ludo-tb-left,.ludo-tb-right{display:flex;align-items:center;gap:4px;flex-shrink:0}
+      .ludo-tb-turn{
+        flex:1;min-width:0;text-align:center;font-size:.74rem;font-weight:800;color:#fde047;
+        white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px;
+      }
+      .ludo-rnd-pill{
+        font-size:.66rem;font-weight:800;padding:3px 7px;border-radius:999px;
+        background:rgba(30,58,138,.65);border:1px solid rgba(56,189,248,.4);color:#bae6fd;white-space:nowrap;
+      }
+
+      /* ROSTER STRIP KOMPAK */
+      .ludo-roster-area{
+        grid-area:roster;display:flex;align-items:center;gap:5px;padding:4px 8px;
+        background:rgba(12,20,46,.82);border-bottom:1px solid rgba(148,163,184,.16);
+        overflow-x:auto;scrollbar-width:none;
+      }
+      .ludo-roster-area::-webkit-scrollbar{display:none}
+      .ludo-rchip{
+        display:flex;align-items:center;justify-content:space-between;gap:6px;
+        padding:3px 8px;border-radius:999px;background:rgba(15,23,42,.82);
+        border:1.5px solid var(--border);font-size:.7rem;font-weight:700;white-space:nowrap;flex-shrink:0;
+      }
+      .ludo-rchip.active{box-shadow:0 0 12px rgba(251,191,36,.35);background:rgba(30,41,82,.95)}
+      .ludo-rchip.is-me{background:rgba(2,132,199,.25)}
+
+      /* STAGE PAPAN FULL AREA */
+      .ludo-stage{
+        grid-area:board;position:relative;width:100%;height:100%;min-width:0;min-height:0;
+        overflow:hidden;display:flex;align-items:center;justify-content:center;
+      }
+      canvas#ludoCanvas{
+        position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+        display:block;border-radius:12px;touch-action:none;background:transparent;
+        box-shadow:0 18px 46px rgba(0,0,0,.85),0 0 0 1.5px rgba(251,191,36,.35);
+      }
+
+      /* DOCK DADU 3D & TOMBOL KOCOK (RUANG AMAN DI ATAS TOMBOL CHAT/VOICE) */
+      .ludo-dock{
+        grid-area:dock;display:flex;align-items:center;justify-content:center;gap:12px;
+        padding:6px 10px 46px;background:rgba(10,16,38,.92);border-top:1px solid rgba(148,163,184,.2);
+      }
+      .ludo-dock-ctrl{display:flex;flex-direction:column;gap:4px;flex:1;max-width:340px;min-width:0}
+      .ludo-turn-hint{font-size:.7rem;color:#cbd5e1;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+      /* DADU KUBUS 3D 6-SISI */
+      .ldice-stage{width:60px;height:60px;perspective:420px;position:relative;display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}
+      .ldice-shadow{position:absolute;bottom:2px;width:42px;height:11px;border-radius:50%;background:radial-gradient(ellipse,rgba(0,0,0,.62),rgba(0,0,0,0) 72%);pointer-events:none}
       .ldice-stage.bouncing .ldice-shadow{animation:ludoShadowBounce .78s ease-out}
-      .ldice-bounce{width:50px;height:50px;transform-style:preserve-3d;position:relative}
+      .ldice-bounce{width:46px;height:46px;transform-style:preserve-3d;position:relative}
       .ldice-stage.bouncing .ldice-bounce{animation:ludoDiceBounce .78s cubic-bezier(.22,.9,.34,1)}
-      .ldice-cube3d{width:50px;height:50px;position:relative;transform-style:preserve-3d;transition:transform .78s cubic-bezier(.16,.84,.28,1)}
-      .ldice-face{position:absolute;inset:0;border-radius:10px;background:radial-gradient(circle at 30% 25%,#ffffff 0%,#f1f5f9 65%,#cbd5e1 100%);border:2px solid #cbd5e1;box-shadow:inset 0 2px 5px rgba(255,255,255,.95),inset 0 -3px 6px rgba(15,23,42,.22);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:6px;gap:2px;backface-visibility:hidden}
-      .ldice-face.f1{transform:rotateY(0deg) translateZ(25px)}
-      .ldice-face.f2{transform:rotateY(90deg) translateZ(25px)}
-      .ldice-face.f3{transform:rotateX(-90deg) translateZ(25px)}
-      .ldice-face.f4{transform:rotateX(90deg) translateZ(25px)}
-      .ldice-face.f5{transform:rotateY(-90deg) translateZ(25px)}
-      .ldice-face.f6{transform:rotateY(180deg) translateZ(25px)}
-      .ldice-pip{width:9px;height:9px;border-radius:50%;margin:auto;opacity:0;background:radial-gradient(circle at 35% 35%,#334155,#020617);box-shadow:inset 0 2px 2px rgba(0,0,0,.65),0 1px 0 rgba(255,255,255,.75)}
+      .ldice-cube3d{width:46px;height:46px;position:relative;transform-style:preserve-3d;transition:transform .78s cubic-bezier(.16,.84,.28,1)}
+      .ldice-face{position:absolute;inset:0;border-radius:9px;background:radial-gradient(circle at 30% 25%,#ffffff 0%,#f1f5f9 65%,#cbd5e1 100%);border:2px solid #cbd5e1;box-shadow:inset 0 2px 5px rgba(255,255,255,.95),inset 0 -3px 6px rgba(15,23,42,.22);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:5px;gap:2px;backface-visibility:hidden}
+      .ldice-face.f1{transform:rotateY(0deg) translateZ(23px)}
+      .ldice-face.f2{transform:rotateY(90deg) translateZ(23px)}
+      .ldice-face.f3{transform:rotateX(-90deg) translateZ(23px)}
+      .ldice-face.f4{transform:rotateX(90deg) translateZ(23px)}
+      .ldice-face.f5{transform:rotateY(-90deg) translateZ(23px)}
+      .ldice-face.f6{transform:rotateY(180deg) translateZ(23px)}
+      .ldice-pip{width:8.5px;height:8.5px;border-radius:50%;margin:auto;opacity:0;background:radial-gradient(circle at 35% 35%,#334155,#020617);box-shadow:inset 0 2px 2px rgba(0,0,0,.65),0 1px 0 rgba(255,255,255,.75)}
       .ldice-pip.on{opacity:1}
-      .ldice-pip.red{background:radial-gradient(circle at 35% 35%,#ff5a5a,#991b1b);width:10.5px;height:10.5px}
+      .ldice-pip.red{background:radial-gradient(circle at 35% 35%,#ff5a5a,#991b1b);width:9.5px;height:9.5px}
       @keyframes ludoDiceBounce{
         0%{transform:translateY(0) scale(1)}
         22%{transform:translateY(-22px) scale(1.12)}
@@ -161,9 +273,66 @@ const LudoGame = {
         68%{transform:scale(.76);opacity:.55}
         100%{transform:scale(1);opacity:.85}
       }
-      .ludo-turn-hint{font-size:.72rem;color:#cbd5e1;line-height:1.3}
+
+      /* MODE LANDSCAPE (LAPTOP / PC / TABLET / HP MIRING): PAPAN FULL TINGGI + SIDEBAR KANAN */
+      @media (orientation:landscape) and (min-width:560px){
+        .ludo-fs-grid{
+          grid-template-columns:minmax(0,1fr) clamp(220px,25vw,280px);
+          grid-template-rows:auto auto minmax(0,1fr);
+          grid-template-areas:
+            "board topbar"
+            "board dock"
+            "board roster";
+        }
+        .ludo-stage{padding:4px}
+        canvas#ludoCanvas{border-radius:16px}
+        .ludo-topbar{
+          border-left:1px solid var(--border);border-bottom:1px solid var(--border);
+          padding:8px;flex-wrap:wrap;
+        }
+        .ludo-tb-turn{width:100%;order:3;text-align:left;padding:4px 2px 0;font-size:.76rem}
+        .ludo-dock{
+          flex-direction:column;gap:8px;padding:10px;
+          border-top:none;border-left:1px solid var(--border);border-bottom:1px solid var(--border);
+        }
+        .ludo-dock-ctrl{width:100%;max-width:none}
+        .ludo-turn-hint{white-space:normal;text-align:center}
+        .ludo-roster-area{
+          flex-direction:column;align-items:stretch;gap:6px;
+          padding:10px 10px 56px;overflow-y:auto;overflow-x:hidden;
+          border-bottom:none;border-left:1px solid var(--border);
+        }
+        .ludo-rchip{border-radius:11px;padding:7px 10px;font-size:.75rem}
+      }
     `;
     document.head.appendChild(st);
+  },
+
+  fitBoard() {
+    const stage = document.getElementById('ludoBoardStage');
+    const cv = document.getElementById('ludoCanvas');
+    if (!stage || !cv) return;
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const isLand = window.innerWidth > window.innerHeight && window.innerWidth >= 560;
+    const margin = isLand ? 8 : 4;
+    const size = Math.max(180, Math.floor(Math.min(w, h) - margin));
+    if (this._lastBoardPx === size) return;
+    this._lastBoardPx = size;
+    cv.style.width = size + 'px';
+    cv.style.height = size + 'px';
+  },
+
+  toggleFullscreen() {
+    SFX.click();
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {
+        UI.toast('Browser perangkat ini membatasi mode layar penuh otomatis.');
+      });
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
   },
 
   buildDice3DHtml() {
@@ -215,7 +384,6 @@ const LudoGame = {
       return;
     }
 
-    // Tambahkan 2–3 putaran penuh acak sehingga dadu berguling realistis lalu berhenti tepat di angka val
     const curXBase = Math.round(this._diceRot.x / 360) * 360;
     const curYBase = Math.round(this._diceRot.y / 360) * 360;
     const spinsX = (2 + Math.floor(Math.random() * 2)) * 360;
@@ -258,8 +426,12 @@ const LudoGame = {
 
   init(opts = {}) {
     this.destroy();
-    this.injectDiceStyles();
+    this.injectStyles();
     this.online = !!opts.online;
+    this._lastBoardPx = 0;
+    this._boardCache = null;
+    this._boardCacheKey = '';
+
     const n = Math.min(6, Math.max(2, opts.maxPlayers || 4));
     this.configureBoard(n);
 
@@ -289,21 +461,62 @@ const LudoGame = {
     if (titleEl) titleEl.textContent = this.boardType === 'pizza6' ? 'LUDO PIZZA (5–6)' : 'LUDO KLASIK 3D';
 
     document.getElementById('gameWorkspace').innerHTML = `
-      <div class="board-stage"><canvas id="ludoCanvas" class="board3d" width="760" height="760"></canvas></div>
-      <div class="side-panel">
-        <div class="ludo-dice-bar">
-          ${this.buildDice3DHtml()}
-          <div style="display:flex;flex-direction:column;gap:5px;flex:1">
-            <button id="ludoRollBtn" class="btn3d gold" onclick="LudoGame.roll()">🎲 Kocok Dadu</button>
-            <div id="ludoHintTxt" class="ludo-turn-hint">Dadu 6 keluar base &amp; bonus jalan! Bintang ☆ = aman.</div>
+      <div class="ludo-fs-grid">
+        <div class="ludo-topbar">
+          <div class="ludo-tb-left">
+            <button type="button" class="btn3d dark sm" style="padding:5px 9px;font-size:.72rem" onclick="App.exitToLobby()">⬅ Lobby</button>
+            <span id="ludoRoundBadge" class="ludo-rnd-pill">Ronde ${State.roundNumber}</span>
+          </div>
+          <div id="ludoTopTurnTxt" class="ludo-tb-turn">Giliran...</div>
+          <div class="ludo-tb-right">
+            <button type="button" id="ludoBtnSync" class="btn3d dark sm" style="display:none;padding:5px 7px;font-size:.7rem" onclick="Net.forceResync()" title="Sinkronkan ulang papan">🟢</button>
+            <button type="button" id="ludoBtnInvite" class="btn3d emerald sm" style="display:none;padding:5px 7px;font-size:.7rem" onclick="UI.openOnlineHub()" title="Undang Teman">🤝</button>
+            <button type="button" id="ludoBtnShare" class="btn3d purple sm" style="display:none;padding:5px 7px;font-size:.7rem" onclick="Net.copyRoomCode()" title="Salin Kode Room">📋</button>
+            <button type="button" id="ludoFsBtn" class="btn3d primary sm" style="padding:5px 8px;font-size:.7rem" onclick="LudoGame.toggleFullscreen()" title="Layar Penuh">⛶</button>
           </div>
         </div>
-        <div id="ludoRoster"></div>
+
+        <div id="ludoRoster" class="ludo-roster-area"></div>
+
+        <div class="ludo-stage" id="ludoBoardStage">
+          <canvas id="ludoCanvas" width="900" height="900"></canvas>
+        </div>
+
+        <div class="ludo-dock">
+          ${this.buildDice3DHtml()}
+          <div class="ludo-dock-ctrl">
+            <button id="ludoRollBtn" class="btn3d gold" style="padding:9px 14px;font-size:.84rem" onclick="LudoGame.roll()">🎲 Kocok Dadu</button>
+            <div id="ludoHintTxt" class="ludo-turn-hint">Bidakmu di Kiri Bawah • Dadu 6 keluar base &amp; bonus jalan!</div>
+          </div>
+        </div>
       </div>`;
 
     document.getElementById('ludoCanvas').addEventListener('pointerdown', e => this.onClick(e));
-    this.buildBoardCache(760);
+
+    this._onFsChange = () => {
+      const btn = document.getElementById('ludoFsBtn');
+      if (btn) btn.textContent = document.fullscreenElement ? '🗗' : '⛶';
+      this._lastBoardPx = 0;
+      setTimeout(() => this.fitBoard(), 60);
+    };
+    document.addEventListener('fullscreenchange', this._onFsChange);
+
+    this._onOrient = () => {
+      this._lastBoardPx = 0;
+      setTimeout(() => this.fitBoard(), 120);
+    };
+    window.addEventListener('orientationchange', this._onOrient);
+
+    const stageEl = document.getElementById('ludoBoardStage');
+    if (window.ResizeObserver && stageEl) {
+      this._ro = new ResizeObserver(() => this.fitBoard());
+      this._ro.observe(stageEl);
+    }
+
+    this.buildBoardCache(900);
     this.spinDice3D(6, false);
+    this.fitBoard();
+    requestAnimationFrame(() => this.fitBoard());
     this.draw();
     this.updateHud();
 
@@ -348,7 +561,7 @@ const LudoGame = {
     const vx = -uy, vy = ux;
 
     if (this.boardType === 'classic4') {
-      const pad = Math.round(W * 0.038);
+      const pad = Math.round(W * 0.036);
       const cell = (W - pad * 2) / 15;
       const cx = W / 2, cy = W / 2;
       const du = (7 - row) * cell;
@@ -379,7 +592,7 @@ const LudoGame = {
     const [ox, oy] = slotOffsets[ti % 4];
 
     if (this.boardType === 'classic4') {
-      const pad = Math.round(W * 0.038);
+      const pad = Math.round(W * 0.036);
       const cell = (W - pad * 2) / 15;
       const origins = [
         [pad, pad],
@@ -413,9 +626,9 @@ const LudoGame = {
     const ang = pal[sector].angle;
     const ux = Math.cos(ang), uy = Math.sin(ang);
     const vx = -uy, vy = ux;
-    const spread = (ti - 1.5) * 10;
+    const spread = (ti - 1.5) * (W * 0.013);
     if (this.boardType === 'classic4') {
-      const pad = Math.round(W * 0.038);
+      const pad = Math.round(W * 0.036);
       const cell = (W - pad * 2) / 15;
       const d = cell * 0.94;
       return [W / 2 + ux * d + vx * spread, W / 2 + uy * d + vy * spread];
@@ -438,23 +651,29 @@ const LudoGame = {
   },
 
   /* =========================================================
-     RENDER PAPAN CACHE 3D (CLASSIC 4-PLAYER & PIZZA 6-PLAYER)
+     RENDER PAPAN CACHE 3D (TEROTASI SESUAI SUDUT PANDANG PEMAIN)
      ========================================================= */
   buildBoardCache(W) {
+    const viewAng = this.getViewAngle();
+    const key = `${W}_${this.boardType}_${Math.round(viewAng * 1000)}`;
+    if (this._boardCache && this._boardCacheKey === key) return;
+
     const off = document.createElement('canvas');
     off.width = W; off.height = W;
     const ctx = off.getContext('2d');
-    if (this.boardType === 'classic4') this.drawClassic4Board(ctx, W);
-    else this.drawPizza6Board(ctx, W);
+    if (this.boardType === 'classic4') this.drawClassic4Board(ctx, W, viewAng);
+    else this.drawPizza6Board(ctx, W, viewAng);
+
     this._boardCache = off;
-    this._boardCacheType = this.boardType;
+    this._boardCacheKey = key;
   },
 
-  drawClassic4Board(ctx, W) {
-    const pad = Math.round(W * 0.038);
+  drawClassic4Board(ctx, W, viewAng) {
+    const pad = Math.round(W * 0.036);
     const inner = W - pad * 2;
     const cell = inner / 15;
 
+    // Bingkai emas luar tetap simetris, isi papan dirotasi agar base sendiri di Kiri Bawah
     const goldGrad = ctx.createLinearGradient(0, 0, W, W);
     goldGrad.addColorStop(0, '#fef08a');
     goldGrad.addColorStop(0.28, '#d97706');
@@ -465,11 +684,16 @@ const LudoGame = {
     ctx.fillRect(0, 0, W, W);
 
     ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.5;
     ctx.strokeRect(4, 4, W - 8, W - 8);
     ctx.strokeStyle = '#78350f';
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2.8;
     ctx.strokeRect(pad - 2, pad - 2, inner + 4, inner + 4);
+
+    ctx.save();
+    ctx.translate(W / 2, W / 2);
+    ctx.rotate(viewAng);
+    ctx.translate(-W / 2, -W / 2);
 
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(pad, pad, inner, inner);
@@ -494,7 +718,7 @@ const LudoGame = {
           }
           ctx.fillRect(x, y, cell, cell);
           ctx.strokeStyle = '#1e293b';
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.8;
           ctx.strokeRect(x, y, cell, cell);
 
           if (isStart) {
@@ -539,13 +763,13 @@ const LudoGame = {
       ctx.fillStyle = bg;
       ctx.fillRect(bx, by, ySize, ySize);
       ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.strokeRect(bx, by, ySize, ySize);
 
       const m1 = cell * 0.52;
       this.rRect(ctx, bx + m1, by + m1, ySize - m1 * 2, ySize - m1 * 2, cell * 1.05);
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 4.5;
+      ctx.lineWidth = 5;
       ctx.stroke();
 
       const m2 = cell * 0.72;
@@ -553,7 +777,7 @@ const LudoGame = {
       ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.strokeStyle = 'rgba(0,0,0,0.08)';
-      ctx.lineWidth = 1.5;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
       for (let ti = 0; ti < 4; ti++) {
@@ -565,7 +789,7 @@ const LudoGame = {
         ctx.fillStyle = sg;
         ctx.fill();
         ctx.strokeStyle = 'rgba(15,23,42,0.22)';
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 2;
         ctx.stroke();
       }
     }
@@ -587,13 +811,14 @@ const LudoGame = {
       ctx.fillStyle = t.pal.hex;
       ctx.fill();
       ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
     }
     ctx.strokeRect(tx, ty, ts, ts);
+    ctx.restore();
   },
 
-  drawPizza6Board(ctx, W) {
+  drawPizza6Board(ctx, W, viewAng) {
     const cx = W / 2, cy = W / 2;
     const cw = W * 0.0465;
     const ch = W * 0.0505;
@@ -603,11 +828,18 @@ const LudoGame = {
     const rMid = cw * 1.48;
     const Ltri = 6 * ch;
 
-    const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, W * 0.56);
+    // Latar belakang gelap penuh tidak ikut terpotong saat dirotasi
+    const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, W * 0.58);
     bg.addColorStop(0, '#1e293b');
     bg.addColorStop(1, '#090f24');
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, W);
+
+    // Rotasi papan Pizza agar sektor pemain sendiri selalu di Kiri Bawah (120°)
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(viewAng);
+    ctx.translate(-cx, -cy);
 
     ctx.save();
     ctx.beginPath();
@@ -617,12 +849,12 @@ const LudoGame = {
       const vx = -uy, vy = ux;
       const pL = [cx + ux * rOuter - vx * (1.5 * cw), cy + uy * rOuter - vy * (1.5 * cw)];
       const pR = [cx + ux * rOuter + vx * (1.5 * cw), cy + uy * rOuter + vy * (1.5 * cw)];
-      if (a === 0) ctx.moveTo(pL[0], pL[1] + 6);
-      else ctx.lineTo(pL[0], pL[1] + 6);
-      ctx.lineTo(pR[0], pR[1] + 6);
+      if (a === 0) ctx.moveTo(pL[0], pL[1]);
+      else ctx.lineTo(pL[0], pL[1]);
+      ctx.lineTo(pR[0], pR[1]);
     }
     ctx.closePath();
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillStyle = 'rgba(0,0,0,0.52)';
     ctx.fill();
     ctx.restore();
 
@@ -643,11 +875,11 @@ const LudoGame = {
       ctx.save();
       ctx.translate(midOutX, midOutY);
       ctx.rotate(yardAng + Math.PI / 2);
-      this.rRect(ctx, -Ltri * 0.34, -22, Ltri * 0.68, 28, 9);
+      this.rRect(ctx, -Ltri * 0.34, -24, Ltri * 0.68, 30, 10);
       ctx.fillStyle = pal.mid;
       ctx.fill();
       ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
       ctx.restore();
 
@@ -662,7 +894,7 @@ const LudoGame = {
       ctx.fillStyle = yg;
       ctx.fill();
       ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
 
       const distC = rHex + Ltri / Math.sqrt(3);
@@ -674,7 +906,7 @@ const LudoGame = {
       ctx.fillStyle = 'rgba(0,0,0,0.12)';
       ctx.fill();
       ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.2;
       ctx.stroke();
 
       for (let ti = 0; ti < 4; ti++) {
@@ -684,7 +916,7 @@ const LudoGame = {
         ctx.fillStyle = '#ffffff';
         ctx.fill();
         ctx.strokeStyle = 'rgba(15,23,42,0.28)';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
       }
     }
@@ -707,16 +939,16 @@ const LudoGame = {
           ctx.fillStyle = (isHome || isStart) ? pal.hex : '#ffffff';
           ctx.fillRect(x, y, ch, cw);
           ctx.strokeStyle = '#1e293b';
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.6;
           ctx.strokeRect(x, y, ch, cw);
 
           const cellCx = x + ch / 2, cellCy = y + cw / 2;
           if (isStar) {
-            this.drawStar(ctx, cellCx, cellCy, cw * 0.34, cw * 0.16, '#ffffff', '#1e293b', 1.5);
+            this.drawStar(ctx, cellCx, cellCy, cw * 0.34, cw * 0.16, '#ffffff', '#1e293b', 1.6);
           } else if (c === 0 && r === 0) {
             ctx.strokeStyle = pal.mid;
             ctx.fillStyle = pal.mid;
-            ctx.lineWidth = 2.4;
+            ctx.lineWidth = 2.6;
             ctx.beginPath();
             ctx.moveTo(cellCx + ch * 0.24, cellCy);
             ctx.lineTo(cellCx - ch * 0.14, cellCy);
@@ -746,7 +978,7 @@ const LudoGame = {
       ctx.fillStyle = pal.hex;
       ctx.fill();
       ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 2;
       ctx.stroke();
     }
 
@@ -763,15 +995,17 @@ const LudoGame = {
     ctx.fillStyle = hg;
     ctx.fill();
     ctx.strokeStyle = '#fde047';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
     ctx.stroke();
 
+    ctx.restore(); // Kembali ke koordinat tegak untuk ikon dadu tengah
+
     const ds = rMid * 0.92;
-    this.rRect(ctx, cx - ds / 2, cy - ds / 2, ds, ds, 10);
+    this.rRect(ctx, cx - ds / 2, cy - ds / 2, ds, ds, 11);
     ctx.fillStyle = '#ffffff';
     ctx.fill();
     ctx.strokeStyle = '#cbd5e1';
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.6;
     ctx.stroke();
     ctx.fillStyle = '#0f172a';
     for (const dx of [-ds * 0.25, 0, ds * 0.25]) {
@@ -785,8 +1019,11 @@ const LudoGame = {
 
   drawPlayerLabels(ctx, W) {
     const pal = this.palette();
+    const myIdx = this.mySeatIndex();
+    const viewAng = this.getViewAngle();
+
     if (this.boardType === 'classic4') {
-      const pad = Math.round(W * 0.038);
+      const pad = Math.round(W * 0.036);
       const cell = (W - pad * 2) / 15;
       const origins = [
         [pad, pad],
@@ -794,22 +1031,33 @@ const LudoGame = {
         [pad + 9 * cell, pad + 9 * cell],
         [pad, pad + 9 * cell]
       ];
+      const fontSize = Math.round(W * 0.017);
       this.players.forEach((p, idx) => {
         const [bx, by] = origins[p.sector];
-        const cx = bx + 3 * cell;
-        const y = p.sector < 2 ? (by + cell * 0.27) : (by + 6 * cell - cell * 0.27);
+        const [vx, vy] = this.toViewXY([bx + 3 * cell, by + 3 * cell], W);
+        const isTopHalf = vy < W / 2;
+        const y = isTopHalf ? (vy - 3 * cell + cell * 0.28) : (vy + 3 * cell - cell * 0.28);
         const isTurn = idx === this.turn && !this.over;
+        const isMe = idx === myIdx;
+
         ctx.save();
-        ctx.font = '800 13px "Plus Jakarta Sans",sans-serif';
-        const txt = (isTurn ? '▶ ' : '') + p.name.slice(0, 12);
-        const tw = Math.min(cell * 4.8, ctx.measureText(txt).width + 16);
-        this.rRect(ctx, cx - tw / 2, y - 10, tw, 20, 10);
-        ctx.fillStyle = isTurn ? '#0f172a' : 'rgba(15,23,42,0.72)';
+        ctx.font = `800 ${fontSize}px "Plus Jakarta Sans",sans-serif`;
+        const tag = isMe ? ' (Kamu)' : '';
+        const txt = (isTurn ? '▶ ' : '') + p.name.slice(0, 11) + tag;
+        const pillH = Math.round(fontSize * 1.55);
+        const tw = Math.min(cell * 5.4, ctx.measureText(txt).width + 20);
+        this.rRect(ctx, vx - tw / 2, y - pillH / 2, tw, pillH, pillH / 2);
+        ctx.fillStyle = isTurn ? '#0f172a' : (isMe ? 'rgba(2,132,199,0.88)' : 'rgba(15,23,42,0.75)');
         ctx.fill();
-        if (isTurn) { ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.8; ctx.stroke(); }
+        if (isTurn || isMe) {
+          ctx.strokeStyle = isTurn ? '#fde047' : '#7dd3fc';
+          ctx.lineWidth = isTurn ? 2.2 : 1.6;
+          ctx.stroke();
+        }
         ctx.fillStyle = isTurn ? '#fde047' : '#ffffff';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(txt, cx, y + 0.5);
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(txt, vx, y + 0.5);
         ctx.restore();
       });
     } else {
@@ -817,6 +1065,8 @@ const LudoGame = {
       const cw = W * 0.0465, ch = W * 0.0505;
       const rInner = 1.5 * cw * Math.sqrt(3);
       const rOuter = rInner + 6 * ch;
+      const fontSize = Math.round(W * 0.0155);
+
       this.players.forEach((p, idx) => {
         const angA = pal[p.sector].angle;
         const angB = pal[(p.sector + 1) % 6].angle;
@@ -825,28 +1075,29 @@ const LudoGame = {
         const uBx = Math.cos(angB), uBy = Math.sin(angB), vBx = -uBy, vBy = uBx;
         const v1 = [cx + uAx * rOuter + vAx * (1.5 * cw), cy + uAy * rOuter + vAy * (1.5 * cw)];
         const v2 = [cx + uBx * rOuter - vBx * (1.5 * cw), cy + uBy * rOuter - vBy * (1.5 * cw)];
-        const mx = (v1[0] + v2[0]) / 2, my = (v1[1] + v2[1]) / 2;
+        const [vmx, vmy] = this.toViewXY([(v1[0] + v2[0]) / 2, (v1[1] + v2[1]) / 2], W);
         const isTurn = idx === this.turn && !this.over;
+        const isMe = idx === myIdx;
 
         ctx.save();
-        ctx.translate(mx, my);
-        let rot = yardAng + Math.PI / 2;
-        const norm = ((rot % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-        const flipText = norm > Math.PI * 0.55 && norm < Math.PI * 1.45;
+        ctx.translate(vmx, vmy);
+        const rot = yardAng + viewAng + Math.PI / 2;
         ctx.rotate(rot);
-        if (flipText) { ctx.translate(0, -10); ctx.rotate(Math.PI); }
-        else ctx.translate(0, -10);
-        ctx.font = '800 12px "Plus Jakarta Sans",sans-serif';
-        ctx.fillStyle = isTurn ? '#fde047' : '#ffffff';
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText((isTurn ? '▶ ' : '') + p.name.slice(0, 11), 0, 0);
+        ctx.translate(0, -11);
+        if (Math.cos(rot) < -0.01) ctx.rotate(Math.PI);
+        ctx.font = `800 ${fontSize}px "Plus Jakarta Sans",sans-serif`;
+        ctx.fillStyle = isTurn ? '#fde047' : (isMe ? '#bae6fd' : '#ffffff');
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const txt = (isTurn ? '▶ ' : '') + p.name.slice(0, 10) + (isMe ? ' ★' : '');
+        ctx.fillText(txt, 0, 0);
         ctx.restore();
       });
     }
   },
 
   /* =========================================================
-     BIDAK KERUCUT PLASTIK 3D REALISTIS (SEPERTI CONTOH)
+     BIDAK KERUCUT PLASTIK 3D REALISTIS (TEGAK DI SEMUA ROTASI)
      ========================================================= */
   drawConePawn3D(ctx, x, y, pal, R, opts = {}) {
     const lift = opts.lift || 0;
@@ -855,12 +1106,11 @@ const LudoGame = {
     const tilt = opts.tilt || 0;
     const hi = !!opts.hi;
     const pulse = opts.pulse || 0;
-    const H = R * 2.48; // proporsi kerucut tumpul klasik yang hidup
+    const H = R * 2.48;
 
     ctx.save();
     ctx.translate(x, y);
 
-    // 1. Cincin Sorotan Emas Berdenyut untuk bidak yang bisa dijalankan
     if (hi) {
       const ringR = R * (1.28 + pulse * 0.22);
       ctx.beginPath();
@@ -868,11 +1118,10 @@ const LudoGame = {
       ctx.fillStyle = `rgba(253,224,71,${0.25 + pulse * 0.18})`;
       ctx.fill();
       ctx.strokeStyle = '#fde047';
-      ctx.lineWidth = 2.8;
+      ctx.lineWidth = 3;
       ctx.stroke();
     }
 
-    // 2. Bayangan Jatuh Miring (tetap di papan saat bidak melompat!)
     const shScale = Math.max(0.55, 1 - lift * 0.012);
     const shAlpha = Math.max(0.14, 0.42 - lift * 0.006);
     ctx.save();
@@ -888,18 +1137,15 @@ const LudoGame = {
     ctx.fill();
     ctx.restore();
 
-    // 3. Bayangan Kontak Gelap Tepat di Bawah Alas Bidak
     ctx.beginPath();
     ctx.ellipse(0, 2.5, R * 1.04 * shScale, R * 0.44 * shScale, 0, 0, Math.PI * 2);
     ctx.fillStyle = `rgba(0,0,0,${Math.max(0.18, 0.58 - lift * 0.012)})`;
     ctx.fill();
 
-    // 4. Transformasi Badan Bidak (Melompat + Squash & Stretch + Kemiringan Gerak)
     ctx.translate(0, -lift);
     if (tilt) ctx.rotate(tilt);
     ctx.scale(sx, sy);
 
-    // Alas Tebal Bibir Bawah (plastik melingkar)
     const rimG = ctx.createLinearGradient(-R, 0, R, 0);
     rimG.addColorStop(0.00, pal.dark);
     rimG.addColorStop(0.28, pal.light);
@@ -911,39 +1157,32 @@ const LudoGame = {
     ctx.ellipse(0, 0, R, R * 0.42, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Badan Kerucut Melengkung Cekung Halus (Concave Flared Cone) + Puncak Tumpul Membulat
     const topR = R * 0.34;
     const bodyG = ctx.createLinearGradient(-R * 1.05, -H * 0.35, R * 0.95, 0);
     bodyG.addColorStop(0.00, pal.dark);
     bodyG.addColorStop(0.16, pal.mid);
-    bodyG.addColorStop(0.38, pal.hi);     // kilau cahaya utama di sisi kiri-tengah
-    bodyG.addColorStop(0.62, pal.hex);    // warna plastik cerah murni
+    bodyG.addColorStop(0.38, pal.hi);
+    bodyG.addColorStop(0.62, pal.hex);
     bodyG.addColorStop(0.86, pal.mid);
     bodyG.addColorStop(0.96, pal.dark);
-    bodyG.addColorStop(1.00, pal.light);  // pantulan tepi kanan (rim light)
+    bodyG.addColorStop(1.00, pal.light);
 
     ctx.beginPath();
     ctx.moveTo(-R, -1.2);
-    // Sisi kiri: melengkung cekung elegan ke atas
     ctx.bezierCurveTo(-R * 0.92, -H * 0.28, -R * 0.52, -H * 0.58, -topR, -H + topR * 0.95);
-    // Puncak atas tumpul membulat mulus
     ctx.bezierCurveTo(-topR * 0.85, -H - topR * 0.25, topR * 0.85, -H - topR * 0.25, topR, -H + topR * 0.95);
-    // Sisi kanan: melengkung melebar ke dasar
     ctx.bezierCurveTo(R * 0.52, -H * 0.58, R * 0.92, -H * 0.28, R, -1.2);
-    // Lengkungan alas depan 3D
     ctx.ellipse(0, -1.2, R, R * 0.4, 0, 0, Math.PI, false);
     ctx.closePath();
 
     ctx.fillStyle = bodyG;
     ctx.fill();
 
-    // Outline tipis tegas agar warna bidak tetap kontras di atas petak warna sama
     ctx.strokeStyle = hi ? '#fef08a' : 'rgba(15,23,42,0.58)';
-    ctx.lineWidth = hi ? 2.4 : 1.5;
+    ctx.lineWidth = hi ? 2.6 : 1.6;
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // 5. Pita Kilau Plastik Mengilap (Glossy Specular Ribbon di sisi kiri badan)
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(-R * 0.52, -R * 0.1);
@@ -958,17 +1197,15 @@ const LudoGame = {
     ctx.fillStyle = glossG;
     ctx.fill();
 
-    // Titik kilau bulat tajam di puncak kepala bidak (persis plastik glossy)
     ctx.beginPath();
     ctx.ellipse(-topR * 0.28, -H + topR * 0.52, topR * 0.32, topR * 0.2, -0.45, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,255,255,0.88)';
     ctx.fill();
 
-    // Kilau lengkung tipis di bibir dasar depan
     ctx.beginPath();
     ctx.ellipse(0, -1, R * 0.88, R * 0.32, 0, 0.25, Math.PI - 0.25);
     ctx.strokeStyle = 'rgba(255,255,255,0.38)';
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.7;
     ctx.stroke();
     ctx.restore();
 
@@ -1001,12 +1238,13 @@ const LudoGame = {
 
   roll() {
     if (this.rolling || this.animating || this.awaitingMove || this.over || this._waitingNet) return;
+    const mySeat = this.mySeatIndex();
     if (!this.online && this.players[this.turn].isAI) return;
-    if (this.online && this.turn !== State.seatIndex) return UI.toast('Tunggu giliranmu!');
+    if (this.online && this.turn !== mySeat) return UI.toast('Tunggu giliranmu!');
     if (this.online && State.roomPlayers.length < 2) return UI.toast('⏳ Menunggu teman masuk Room...');
     if (this.online && !State.isHost) {
       this.setWaitNetLock(4500);
-      Net.broadcast({ type: 'ACTION', payload: { act: 'ROLL', seat: State.seatIndex, turnSeq: this.turnSeq } });
+      Net.broadcast({ type: 'ACTION', payload: { act: 'ROLL', seat: mySeat, turnSeq: this.turnSeq } });
       return;
     }
     this.execRoll();
@@ -1014,7 +1252,6 @@ const LudoGame = {
 
   handleRemoteAction(p) {
     if (!p || this.over || this.rolling || this.animating) return;
-    // Validasi kursi & nomor urutan (anti-dobel saat jaringan lambat mengirim ulang aksi)
     if (typeof p.seat === 'number' && p.seat !== this.turn) return;
     if (typeof p.turnSeq === 'number' && p.turnSeq !== this.turnSeq) return;
     if (p.act === 'ROLL' && !this.awaitingMove) this.execRoll();
@@ -1033,7 +1270,6 @@ const LudoGame = {
     this._lastRollId++;
     this._lastRoll = { id: this._lastRollId, pi: this.turn, val };
 
-    // Segera kirim info kocokan ke teman di Room supaya dadu 3D ikut berguling bersamaan!
     this.syncIfHost();
     this.playDiceAudio();
     this.spinDice3D(val, true);
@@ -1095,8 +1331,8 @@ const LudoGame = {
           });
           return;
         }
-        const xy = this.stepXY(p.sector, st, ti, W);
-        const key = (st >= 0 && st < this.finishStep) ? `${Math.round(xy[0] / 4)}_${Math.round(xy[1] / 4)}` : null;
+        const xy = this.viewStepXY(p.sector, st, ti, W);
+        const key = (st >= 0 && st < this.finishStep) ? `${Math.round(xy[0] / 5)}_${Math.round(xy[1] / 5)}` : null;
         const item = { pi, ti, x: xy[0], y: xy[1], count: 1, key, lift: 0, scaleX: 1, scaleY: 1, tilt: 0, moving: false };
         items.push(item);
         if (key) (buckets[key] = buckets[key] || []).push(item);
@@ -1104,7 +1340,7 @@ const LudoGame = {
     });
     Object.values(buckets).forEach(grp => {
       if (grp.length <= 1) return;
-      const spread = grp.length === 2 ? 9.5 : 11;
+      const spread = (grp.length === 2 ? 0.0125 : 0.0145) * W;
       grp.forEach((it, idx) => {
         const a = (idx / grp.length) * Math.PI * 2;
         it.x += Math.cos(a) * spread;
@@ -1117,29 +1353,31 @@ const LudoGame = {
 
   onClick(e) {
     if (!this.awaitingMove || this.animating || this.over || this._waitingNet) return;
+    const mySeat = this.mySeatIndex();
     if (!this.online && this.players[this.turn].isAI) return;
-    if (this.online && this.turn !== State.seatIndex) return;
+    if (this.online && this.turn !== mySeat) return;
+
     const cv = document.getElementById('ludoCanvas'), rect = cv.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (cv.width / rect.width);
-    const y = (e.clientY - rect.top) * (cv.height / rect.height);
+    const W = cv.width;
+    const x = (e.clientX - rect.left) * (W / rect.width);
+    const y = (e.clientY - rect.top) * (W / rect.height);
     const p = this.players[this.turn];
     const valids = this.validTokens(p, this.dice);
-    const rendered = this.computeRenderedPositions(cv.width);
+    const rendered = this.computeRenderedPositions(W);
 
-    // Hit-test mencakup alas hingga puncak kerucut bidak
-    let bestTi = -1, bestDist = 42;
+    let bestTi = -1, bestDist = W * 0.056;
     for (const ti of valids) {
       const it = rendered.find(r => r.pi === this.turn && r.ti === ti);
       if (!it) continue;
       const dBase = Math.hypot(x - it.x, y - it.y);
-      const dBody = Math.hypot(x - it.x, y - (it.y - 16));
+      const dBody = Math.hypot(x - it.x, y - (it.y - W * 0.022));
       const d = Math.min(dBase, dBody);
       if (d <= bestDist) { bestDist = d; bestTi = ti; }
     }
     if (bestTi >= 0) {
       if (this.online && !State.isHost) {
         this.setWaitNetLock(4500);
-        Net.broadcast({ type: 'ACTION', payload: { act: 'MOVE', seat: State.seatIndex, ti: bestTi, turnSeq: this.turnSeq } });
+        Net.broadcast({ type: 'ACTION', payload: { act: 'MOVE', seat: mySeat, ti: bestTi, turnSeq: this.turnSeq } });
       } else {
         this.execMove(bestTi);
       }
@@ -1174,21 +1412,21 @@ const LudoGame = {
     this.execMove(bestTi);
   },
 
-  spawnRipple(x, y, color, maxR = 32, dur = 360) {
+  spawnRipple(x, y, color, maxR = 36, dur = 360) {
     this._fx.push({ x, y, color, maxR, start: performance.now(), dur });
   },
 
   animateToken(pi, ti, fromStep, toStep, eatenList, onDone) {
     cancelAnimationFrame(this._raf);
     cancelAnimationFrame(this._idleRaf);
-    const W = 760;
+    const W = this.boardSize();
     const p = this.players[pi];
     const pts = [];
     if (fromStep === -1) {
-      pts.push(this.stepXY(p.sector, -1, ti, W));
-      pts.push(this.stepXY(p.sector, 0, ti, W));
+      pts.push(this.viewStepXY(p.sector, -1, ti, W));
+      pts.push(this.viewStepXY(p.sector, 0, ti, W));
     } else {
-      for (let s = fromStep; s <= toStep; s++) pts.push(this.stepXY(p.sector, s, ti, W));
+      for (let s = fromStep; s <= toStep; s++) pts.push(this.viewStepXY(p.sector, s, ti, W));
     }
     if (pts.length < 2) { onDone(); return; }
 
@@ -1197,9 +1435,9 @@ const LudoGame = {
     const stepMs = isExitBase ? 380 : 195;
     let seg = 0, t0 = performance.now();
     let flyStarted = false;
+    const scaleW = W / 760;
 
     const run = (now) => {
-      // Update animasi bidak musuh yang terpental pulang ke base
       if (this._flyBacks.length) {
         const stillFlying = [];
         for (const fb of this._flyBacks) {
@@ -1209,12 +1447,12 @@ const LudoGame = {
             fb.from[0] + (fb.to[0] - fb.from[0]) * ease,
             fb.from[1] + (fb.to[1] - fb.from[1]) * ease
           ];
-          fb.lift = Math.sin(ft * Math.PI) * 56;
+          fb.lift = Math.sin(ft * Math.PI) * (56 * scaleW);
           fb.tilt = (1 - ft) * Math.sin(ft * Math.PI * 3) * 0.35;
           fb.scaleX = 1 - Math.sin(ft * Math.PI) * 0.1;
           fb.scaleY = 1 + Math.sin(ft * Math.PI) * 0.12;
           if (ft < 1) stillFlying.push(fb);
-          else this.spawnRipple(fb.to[0], fb.to[1], '#fb7185', 28, 340);
+          else this.spawnRipple(fb.to[0], fb.to[1], '#fb7185', 30 * scaleW, 340);
         }
         this._flyBacks = stillFlying;
       }
@@ -1222,10 +1460,9 @@ const LudoGame = {
       if (seg < pts.length - 1) {
         const p0 = pts[seg], p1 = pts[seg + 1];
         const t = Math.min(1, (now - t0) / stepMs);
-        // Kurva gerak halus + parabola lompatan tinggi & squash-stretch saat mendarat
         const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
         const dx = p1[0] - p0[0];
-        const hopPeak = isExitBase ? 40 : 22;
+        const hopPeak = (isExitBase ? 40 : 22) * scaleW;
         const lift = Math.sin(t * Math.PI) * hopPeak;
 
         let scaleX = 1, scaleY = 1;
@@ -1239,7 +1476,7 @@ const LudoGame = {
         } else {
           scaleX = 0.94; scaleY = 1.08;
         }
-        const tilt = Math.max(-0.22, Math.min(0.22, dx * 0.0045)) * Math.sin(t * Math.PI);
+        const tilt = Math.max(-0.22, Math.min(0.22, dx * 0.004)) * Math.sin(t * Math.PI);
 
         this._animState = {
           pi, ti,
@@ -1248,7 +1485,7 @@ const LudoGame = {
         };
 
         if (t >= 1) {
-          this.spawnRipple(p1[0], p1[1], p.color, isExitBase ? 36 : 24, 300);
+          this.spawnRipple(p1[0], p1[1], p.color, (isExitBase ? 36 : 24) * scaleW, 300);
           this.playPawnTap(0.92 + seg * 0.06);
           seg++; t0 = now;
         }
@@ -1257,7 +1494,7 @@ const LudoGame = {
         if (!flyStarted && Array.isArray(eatenList) && eatenList.length) {
           flyStarted = true;
           const hitXY = pts[pts.length - 1];
-          this.spawnRipple(hitXY[0], hitXY[1], '#f43f5e', 48, 480);
+          this.spawnRipple(hitXY[0], hitXY[1], '#f43f5e', 48 * scaleW, 480);
           SFX.capture();
           for (const e of eatenList) {
             const ep = this.players[e.pi];
@@ -1265,7 +1502,7 @@ const LudoGame = {
             this._flyBacks.push({
               pi: e.pi, ti: e.ti,
               from: hitXY.slice(),
-              to: this.yardSlotXY(ep.sector, e.ti, W),
+              to: this.toViewXY(this.yardSlotXY(ep.sector, e.ti, W), W),
               xy: hitXY.slice(),
               lift: 0, scaleX: 1, scaleY: 1, tilt: 0,
               start: now, dur: 520
@@ -1298,7 +1535,6 @@ const LudoGame = {
     this.turnSeq++;
     cancelAnimationFrame(this._idleRaf);
 
-    // Hitung lebih dulu bidak lawan yang dimakan (agar animasi terpental sinkron ke Host & Tamu)
     const eaten = [];
     if (toSt >= 0 && toSt <= this.homeEntryStep) {
       const gIdx = (p.sector * 13 + 8 + toSt) % this.trackLen;
@@ -1315,7 +1551,6 @@ const LudoGame = {
       }
     }
 
-    // Catat info gerakan agar Tamu ikut melihat animasi lompat real-time
     this._lastMoveId++;
     this._lastMove = { id: this._lastMoveId, pi, ti, fromSt, toSt, dice: this.dice, eaten };
 
@@ -1365,53 +1600,73 @@ const LudoGame = {
   },
 
   updateHud() {
+    const mySeat = this.mySeatIndex();
     const cur = this.players[this.turn];
-    if (cur) {
-      document.getElementById('arenaTurnInfo').innerHTML = `<span style="color:${cur.color}">●</span> Giliran: ${cur.name}`;
+    const inRoom = Boolean(this.online && State.roomCode);
+
+    const rnd = document.getElementById('ludoRoundBadge');
+    if (rnd) rnd.textContent = `Ronde ${State.roundNumber}`;
+
+    const btnSync = document.getElementById('ludoBtnSync');
+    const btnInv = document.getElementById('ludoBtnInvite');
+    const btnShr = document.getElementById('ludoBtnShare');
+    if (btnSync) {
+      btnSync.style.display = inRoom ? 'inline-flex' : 'none';
+      const q = window.Net?.netQuality || 'good';
+      btnSync.textContent = q === 'good' ? '🟢' : (q === 'slow' ? '🟡' : '🔴');
     }
-    const isMyTurn = !this.over && (this.online ? this.turn === State.seatIndex : !cur?.isAI);
+    if (btnInv) btnInv.style.display = (inRoom && State.isHost) ? 'inline-flex' : 'none';
+    if (btnShr) btnShr.style.display = inRoom ? 'inline-flex' : 'none';
+
+    if (cur) {
+      const turnHtml = `<span style="color:${cur.color}">●</span> Giliran: ${cur.name}`;
+      const tbTurn = document.getElementById('ludoTopTurnTxt');
+      if (tbTurn) tbTurn.innerHTML = turnHtml;
+      const arenaTurn = document.getElementById('arenaTurnInfo');
+      if (arenaTurn) arenaTurn.innerHTML = turnHtml;
+    }
+
+    const isMyTurn = !this.over && (this.online ? this.turn === mySeat : !cur?.isAI);
     const btn = document.getElementById('ludoRollBtn');
     const hint = document.getElementById('ludoHintTxt');
     if (btn) {
       btn.disabled = !isMyTurn || this.rolling || this.animating || this.awaitingMove || this._waitingNet;
       btn.textContent = this._waitingNet
         ? '⏳ Mengirim...'
-        : (this.rolling ? '🎲 Mengocok...' : (this.awaitingMove && isMyTurn ? '👆 Pilih Bidak' : '🎲 Kocok Dadu'));
+        : (this.rolling ? '🎲 Mengocok...' : (this.awaitingMove && isMyTurn ? '👆 Ketuk Bidakmu' : '🎲 Kocok Dadu'));
     }
     if (hint) {
       if (this._waitingNet) hint.textContent = '📡 Menyinkronkan ke Host (anti-putus aktif)...';
       else if (this.awaitingMove && isMyTurn) hint.textContent = `✨ Dapat ${this.dice}! Ketuk bidak menyala untuk jalan.`;
-      else hint.textContent = 'Dadu 6 keluar base & bonus jalan! Bintang ☆ = aman.';
+      else hint.textContent = 'Bidakmu di Kiri Bawah • Dadu 6 keluar base & bonus jalan!';
     }
     const roster = document.getElementById('ludoRoster');
     if (roster) {
       roster.innerHTML = this.players.map((p, i) => `
-        <div class="list-row" style="border-color:${i===this.turn?p.color:'var(--border)'}">
-          <span><b style="color:${p.color}">●</b> ${p.name}</span>
-          <strong>${p.tokens.filter(t => t === this.finishStep).length}/4 👑</strong>
+        <div class="ludo-rchip ${i === this.turn ? 'active' : ''} ${i === mySeat ? 'is-me' : ''}" style="border-color:${i === this.turn ? p.color : 'var(--border)'}">
+          <span><b style="color:${p.color}">●</b> ${p.name}${i === mySeat ? ' (Kamu)' : ''}</span>
+          <strong style="color:#fde047">${p.tokens.filter(t => t === this.finishStep).length}/4👑</strong>
         </div>`).join('');
     }
   },
 
   draw() {
+    this.fitBoard();
     const cv = document.getElementById('ludoCanvas'); if (!cv) return;
     const ctx = cv.getContext('2d'), W = cv.width;
-    if (!this._boardCache || this._boardCacheType !== this.boardType) {
-      this.buildBoardCache(W);
-    }
+    this.buildBoardCache(W);
     ctx.drawImage(this._boardCache, 0, 0);
     this.drawPlayerLabels(ctx, W);
 
-    // Efek cincin riak pendaratan & tabrakan di atas papan
     const now = performance.now();
     for (const fx of this._fx) {
       const t = Math.min(1, (now - fx.start) / fx.dur);
       ctx.save();
       ctx.globalAlpha = 1 - t;
       ctx.beginPath();
-      ctx.ellipse(fx.x, fx.y + 2, 8 + t * fx.maxR, (8 + t * fx.maxR) * 0.55, 0, 0, Math.PI * 2);
+      ctx.ellipse(fx.x, fx.y + 2, 9 + t * fx.maxR, (9 + t * fx.maxR) * 0.55, 0, 0, Math.PI * 2);
       ctx.strokeStyle = fx.color;
-      ctx.lineWidth = 4 * (1 - t);
+      ctx.lineWidth = 4.5 * (1 - t);
       ctx.stroke();
       ctx.restore();
     }
@@ -1421,7 +1676,6 @@ const LudoGame = {
       ? this.validTokens(this.players[this.turn], this.dice) : [];
     const items = this.computeRenderedPositions(W);
 
-    // Depth-sorting berdasarkan Y (atas -> bawah), dan bidak bergerak selalu di lapisan paling atas
     items.sort((a, b) => {
       if (a.moving !== b.moving) return a.moving ? 1 : -1;
       const ha = (a.pi === this.turn && activeValids.includes(a.ti)) ? 1 : 0;
@@ -1430,7 +1684,7 @@ const LudoGame = {
       return ha - hb;
     });
 
-    const baseRad = this.boardType === 'classic4' ? 14.5 : 12.2;
+    const baseRad = (this.boardType === 'classic4' ? 0.0195 : 0.0162) * W;
     const pulse = (Math.sin(now / 170) + 1) * 0.5;
 
     for (const it of items) {
@@ -1438,7 +1692,7 @@ const LudoGame = {
       const pal = palList[p.sector] || palList[0];
       const hi = !it.moving && it.pi === this.turn && activeValids.includes(it.ti);
       const rad = (it.count > 1 ? baseRad * 0.82 : baseRad) * (hi ? 1.07 : 1);
-      const idleLift = hi ? pulse * 5.5 : 0;
+      const idleLift = hi ? pulse * (W * 0.0075) : 0;
 
       this.drawConePawn3D(ctx, it.x, it.y, pal, rad, {
         lift: it.lift + idleLift,
@@ -1481,7 +1735,6 @@ const LudoGame = {
 
   applySnapshot(s) {
     if (!s) return;
-    // Lepas kunci jaringan begitu update dari Host tiba
     this._waitingNet = false;
     clearTimeout(this._netUnlockTimer);
 
@@ -1514,12 +1767,10 @@ const LudoGame = {
       this.spinDice3D(this.dice, false);
     }
 
-    // Jika ada gerakan baru dari Host, putar animasi lompat real-time di layar Tamu juga!
     if (isFreshMove && prevPlayers && prevPlayers.length === s.players.length) {
       this._lastMoveId = s.lastMove.id;
       this._lastMove = s.lastMove;
       const m = s.lastMove;
-      // Mulai animasi dari posisi sebelumnya lalu terapkan snapshot final setelah mendarat
       const finalPlayers = s.players;
       this.animateToken(m.pi, m.ti, m.fromSt, m.toSt, m.eaten || [], () => {
         this.players = finalPlayers;
@@ -1530,7 +1781,6 @@ const LudoGame = {
       return;
     }
 
-    // Fast-forward bersih jika baru reconnect setelah sinyal putus beberapa giliran
     cancelAnimationFrame(this._raf);
     this._animState = null;
     this._flyBacks = [];
