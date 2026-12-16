@@ -1792,5 +1792,216 @@ const LudoGame = {
   }
 };
 
+/* QP_LUDO_MOVE_FIX_V3_START */
+Object.assign(LudoGame, {
+  _pendingSnap: null,
+
+  animateToken(pi, ti, fromStep, toStep, eatenList, onDone) {
+    cancelAnimationFrame(this._raf);
+    cancelAnimationFrame(this._idleRaf);
+    const W = this.boardSize();
+    const p = this.players[pi];
+    if (!p) { onDone?.(); return; }
+
+    const pts = [];
+    if (fromStep === -1) {
+      pts.push(this.viewStepXY(p.sector, -1, ti, W));
+      pts.push(this.viewStepXY(p.sector, 0, ti, W));
+    } else {
+      for (let s = fromStep; s <= toStep; s++) pts.push(this.viewStepXY(p.sector, s, ti, W));
+    }
+    if (pts.length < 2) {
+      this._animState = null;
+      this.animating = false;
+      onDone?.();
+      this.draw();
+      return;
+    }
+
+    this.animating = true;
+    const isExitBase = fromStep === -1;
+    const stepMs = isExitBase ? 320 : 185;
+    let seg = 0, t0 = performance.now();
+    let flyStarted = false;
+    const scaleW = W / 760;
+    const endXY = pts[pts.length - 1].slice();
+
+    const run = (now) => {
+      // Update animasi bidak lawan yang terpental pulang ke base
+      if (this._flyBacks.length) {
+        const stillFlying = [];
+        for (const fb of this._flyBacks) {
+          const ft = Math.min(1, (now - fb.start) / fb.dur);
+          const ease = ft < 0.5 ? 2 * ft * ft : 1 - Math.pow(-2 * ft + 2, 2) / 2;
+          fb.xy = [
+            fb.from[0] + (fb.to[0] - fb.from[0]) * ease,
+            fb.from[1] + (fb.to[1] - fb.from[1]) * ease
+          ];
+          fb.lift = Math.sin(ft * Math.PI) * (54 * scaleW);
+          fb.tilt = (1 - ft) * Math.sin(ft * Math.PI * 3) * 0.32;
+          fb.scaleX = 1 - Math.sin(ft * Math.PI) * 0.08;
+          fb.scaleY = 1 + Math.sin(ft * Math.PI) * 0.1;
+          if (ft < 1) {
+            stillFlying.push(fb);
+          } else {
+            // Begitu mendarat di base, langsung kunci posisi di base (-1) agar tak mental balik ke lintasan
+            if (this.players[fb.pi]) this.players[fb.pi].tokens[fb.ti] = -1;
+            this.spawnRipple(fb.to[0], fb.to[1], '#fb7185', 28 * scaleW, 280);
+          }
+        }
+        this._flyBacks = stillFlying;
+      }
+
+      if (seg < pts.length - 1) {
+        const p0 = pts[seg], p1 = pts[seg + 1];
+        const t = Math.min(1, (now - t0) / stepMs);
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        const dx = p1[0] - p0[0];
+        const hopPeak = (isExitBase ? 38 : 22) * scaleW;
+        const lift = Math.sin(t * Math.PI) * hopPeak;
+
+        let scaleX = 1, scaleY = 1;
+        if (t < 0.18) {
+          const k = t / 0.18;
+          scaleX = 1 - 0.08 * k; scaleY = 1 + 0.12 * k;
+        } else if (t > 0.82) {
+          const k = (t - 0.82) / 0.18;
+          scaleX = 1 + 0.16 * Math.sin(k * Math.PI);
+          scaleY = 1 - 0.14 * Math.sin(k * Math.PI);
+        } else {
+          scaleX = 0.94; scaleY = 1.08;
+        }
+        const tilt = Math.max(-0.2, Math.min(0.2, dx * 0.004)) * Math.sin(t * Math.PI);
+
+        this._animState = {
+          pi, ti,
+          xy: [p0[0] + (p1[0] - p0[0]) * ease, p0[1] + (p1[1] - p0[1]) * ease],
+          lift, scaleX, scaleY, tilt
+        };
+
+        if (t >= 1) {
+          this.spawnRipple(p1[0], p1[1], p.color, (isExitBase ? 34 : 22) * scaleW, 260);
+          this.playPawnTap(0.92 + seg * 0.06);
+          seg++; t0 = now;
+          if (seg >= pts.length - 1) {
+            // KUNCI DI POSISI AKHIR (seperti Ular Tangga) — JANGAN pernah di-reset ke null sebelum token di-update!
+            this._animState = { pi, ti, xy: endXY.slice(), lift: 0, scaleX: 1, scaleY: 1, tilt: 0 };
+          }
+        }
+      } else {
+        // Bidak tetap diam mantap di titik tujuan sambil menyelesaikan efek riak/tabrakan
+        this._animState = { pi, ti, xy: endXY.slice(), lift: 0, scaleX: 1, scaleY: 1, tilt: 0 };
+        if (!flyStarted && Array.isArray(eatenList) && eatenList.length) {
+          flyStarted = true;
+          this.spawnRipple(endXY[0], endXY[1], '#f43f5e', 44 * scaleW, 420);
+          SFX.capture();
+          for (const e of eatenList) {
+            const ep = this.players[e.pi];
+            if (!ep) continue;
+            this._flyBacks.push({
+              pi: e.pi, ti: e.ti,
+              from: endXY.slice(),
+              to: this.toViewXY(this.yardSlotXY(ep.sector, e.ti, W), W),
+              xy: endXY.slice(),
+              lift: 0, scaleX: 1, scaleY: 1, tilt: 0,
+              start: now, dur: 460
+            });
+          }
+        }
+      }
+
+      this._fx = this._fx.filter(f => (now - f.start) < f.dur);
+      this.draw();
+
+      if (seg < pts.length - 1 || this._flyBacks.length > 0 || this._fx.length > 0) {
+        this._raf = requestAnimationFrame(run);
+      } else {
+        // Terapkan posisi final ke model TERLEBIH DAHULU, baru lepas _animState -> 0% glitch balik ke awal!
+        this.animating = false;
+        const cb = onDone;
+        if (cb) cb();
+        this._animState = null;
+        this.draw();
+        // Jika ada snapshot susulan yang tiba saat animasi berjalan, terapkan sekarang dengan mulus
+        if (this._pendingSnap) {
+          const nextSnap = this._pendingSnap;
+          this._pendingSnap = null;
+          this.applySnapshot(nextSnap);
+        }
+      }
+    };
+    this._raf = requestAnimationFrame(run);
+  },
+
+  applySnapshot(s) {
+    if (!s) return;
+    this._waitingNet = false;
+    clearTimeout(this._netUnlockTimer);
+
+    if (s.players && s.players.length) {
+      const targetType = s.boardType || (s.players.length >= 5 ? 'pizza6' : 'classic4');
+      if (targetType !== this.boardType) {
+        this.configureBoard(s.players.length);
+        const titleEl = document.getElementById('arenaTitle');
+        if (titleEl) titleEl.textContent = this.boardType === 'pizza6' ? 'LUDO PIZZA (5–6)' : 'LUDO KLASIK 3D';
+      }
+    }
+
+    // Jika sedang animasi gerak bidak, antrekan snapshot terbaru agar animasi berjalan tuntas tanpa lompat balik
+    if (this.animating) {
+      this._pendingSnap = s;
+      return;
+    }
+
+    const prevPlayers = this.players;
+    const isFreshRoll = s.lastRoll && s.lastRoll.id && s.lastRoll.id !== this._lastRollId;
+    const isFreshMove = s.lastMove && s.lastMove.id && s.lastMove.id !== this._lastMoveId;
+
+    this.turn = s.turn;
+    this.turnSeq = Number(s.turnSeq || this.turnSeq);
+    this.dice = s.dice || 6;
+    this.rolling = !!s.rolling;
+    this.awaitingMove = !!s.awaitingMove;
+    this.over = !!s.over;
+
+    if (isFreshRoll) {
+      this._lastRollId = s.lastRoll.id;
+      this._lastRoll = s.lastRoll;
+      this.playDiceAudio();
+      this.spinDice3D(s.lastRoll.val || this.dice, true);
+    } else if (!this.rolling) {
+      this.spinDice3D(this.dice, false);
+    }
+
+    if (isFreshMove && prevPlayers && prevPlayers.length === s.players.length) {
+      this._lastMoveId = s.lastMove.id;
+      this._lastMove = s.lastMove;
+      const m = s.lastMove;
+      const curSt = prevPlayers[m.pi]?.tokens?.[m.ti];
+      // Hanya animasikan jika posisi bidak saat ini memang belum di titik tujuan (cegah ulang-gerak)
+      if (curSt !== m.toSt) {
+        const finalPlayers = s.players;
+        const startStep = (typeof curSt === 'number' && curSt >= -1 && curSt < m.toSt) ? curSt : m.fromSt;
+        this.animateToken(m.pi, m.ti, startStep, m.toSt, m.eaten || [], () => {
+          this.players = finalPlayers;
+          this.updateHud();
+          if (this.awaitingMove && !this.over) this.startIdleLoop();
+        });
+        return;
+      }
+    }
+
+    cancelAnimationFrame(this._raf);
+    this._animState = null;
+    this._flyBacks = [];
+    this.animating = false;
+    this.players = s.players;
+    this.draw();
+    this.updateHud();
+    if (this.awaitingMove && !this.over) this.startIdleLoop();
+  }
+});
+/* QP_LUDO_MOVE_FIX_V3_END */
+
 window.LudoGame = LudoGame;
 if (window.GameModules) GameModules.register('ludo', LudoGame);
