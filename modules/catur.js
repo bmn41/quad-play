@@ -31,6 +31,8 @@ const ChessGame = {
   _fx: [],
   _lastMove: null,
   _lastMoveId: 0,
+  _ro: null,
+  _onFsChange: null,
 
   THEMES: {
     walnut: {
@@ -99,58 +101,54 @@ const ChessGame = {
   destroy() {
     clearTimeout(this._aiTimer);
     cancelAnimationFrame(this._raf);
+    if (this._ro) { this._ro.disconnect(); this._ro = null; }
+    if (this._onFsChange) {
+      document.removeEventListener('fullscreenchange', this._onFsChange);
+      this._onFsChange = null;
+    }
     this._anim = null;
     this._fx = [];
     this.pendingPromo = null;
   },
 
   injectStyles() {
-    if (document.getElementById('chess3dStyle')) return;
+    const old = document.getElementById('chess3dStyle');
+    if (old) old.remove();
     const st = document.createElement('style');
     st.id = 'chess3dStyle';
     st.textContent = `
-      .chess-shell{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:0;overflow:hidden;padding-bottom:4px}
-      .chess-main-col{flex:1 1 auto;min-height:0;width:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
-      .chess-player-bar{width:min(98vw,calc(100dvh - 152px));max-width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;border-radius:11px;background:rgba(12,20,46,.88);border:1px solid rgba(148,163,184,.24);font-size:.78rem;flex-shrink:0;transition:border-color .2s,box-shadow .2s}
+      .chess-shell{width:100%;height:100%;display:flex;flex-direction:column;align-items:stretch;gap:4px;min-height:0;overflow:hidden;padding-bottom:46px}
+      .chess-main-col{flex:1 1 0;min-height:0;min-width:0;width:100%;display:flex;flex-direction:column;align-items:center;gap:4px}
+      .chess-player-bar{width:100%;max-width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 10px;border-radius:10px;background:rgba(12,20,46,.88);border:1px solid rgba(148,163,184,.24);font-size:.76rem;flex-shrink:0;transition:border-color .2s,box-shadow .2s}
       .chess-player-bar.active-turn{border-color:#fbbf24;box-shadow:0 0 14px rgba(251,191,36,.32)}
       .chess-p-left{display:flex;align-items:center;gap:7px;min-width:0}
-      .chess-p-dot{width:14px;height:14px;border-radius:50%;flex-shrink:0;border:1.5px solid #fde047}
+      .chess-p-dot{width:13px;height:13px;border-radius:50%;flex-shrink:0;border:1.5px solid #fde047}
       .chess-p-dot.w{background:radial-gradient(circle at 30% 30%,#fff,#cbd5e1)}
       .chess-p-dot.b{background:radial-gradient(circle at 30% 30%,#475569,#020617)}
       .chess-p-name{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:165px}
-      .chess-p-caps{display:flex;align-items:center;gap:5px;font-size:.86rem;letter-spacing:1px;color:#e2e8f0;overflow:hidden;white-space:nowrap}
-      .chess-mat-pill{font-size:.68rem;font-weight:900;padding:1px 6px;border-radius:999px;background:rgba(251,191,36,.2);color:#fde047;border:1px solid rgba(251,191,36,.45)}
+      .chess-p-caps{display:flex;align-items:center;gap:5px;font-size:.84rem;letter-spacing:1px;color:#e2e8f0;overflow:hidden;white-space:nowrap}
+      .chess-mat-pill{font-size:.66rem;font-weight:900;padding:1px 6px;border-radius:999px;background:rgba(251,191,36,.2);color:#fde047;border:1px solid rgba(251,191,36,.45)}
 
-      .chess-stage{position:relative;display:flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:0;width:100%}
+      .chess-stage{position:relative;flex:1 1 0;min-height:0;min-width:0;width:100%;overflow:hidden}
       canvas#chessCanvas{
-        width:min(98vw,calc(100dvh - 166px));
-        height:min(98vw,calc(100dvh - 166px));
-        max-width:100%;max-height:100%;
-        aspect-ratio:1/1;
-        border-radius:16px;
-        touch-action:none;
-        background:transparent;
-        box-shadow:0 26px 58px rgba(0,0,0,.8),0 0 0 1.5px rgba(251,191,36,.35)
+        position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+        display:block;border-radius:14px;touch-action:none;background:transparent;
+        box-shadow:0 22px 50px rgba(0,0,0,.8),0 0 0 1.5px rgba(251,191,36,.35)
       }
 
-      .chess-ctrl-panel{width:min(98vw,calc(100dvh - 152px));max-width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px;padding:5px 8px;padding-right:108px;border-radius:12px;background:rgba(12,20,46,.85);border:1px solid var(--border);flex-shrink:0}
-      .chess-ctrl-group{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-      .chess-status-txt{width:100%;font-size:.7rem;color:var(--muted);line-height:1.3}
+      .chess-ctrl-panel{width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px;padding:5px 8px;border-radius:11px;background:rgba(12,20,46,.86);border:1px solid var(--border);flex-shrink:0}
+      .chess-ctrl-group{display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:center}
+      .chess-status-txt{width:100%;text-align:center;font-size:.69rem;color:var(--muted);line-height:1.25}
 
-      /* LAYOUT LANDSCAPE / DESKTOP: PAPAN RAKSASA DI KIRI, PANEL RAPI DI KANAN */
-      @media (min-width:860px) and (min-height:520px){
-        .chess-shell{flex-direction:row;align-items:center;justify-content:center;gap:14px;padding:2px 10px 6px}
-        .chess-main-col{flex:0 1 auto;width:auto;height:100%;justify-content:center}
-        .chess-player-bar{width:min(82dvh,calc(100vw - 290px))}
-        canvas#chessCanvas{
-          width:min(82dvh,calc(100vw - 290px));
-          height:min(82dvh,calc(100vw - 290px))
-        }
-        .chess-ctrl-panel{width:248px;flex-direction:column;align-items:stretch;padding:12px;gap:10px}
+      @media (min-width:860px) and (min-height:500px){
+        .chess-shell{flex-direction:row;align-items:stretch;gap:12px;padding:2px 8px 6px}
+        .chess-main-col{flex:1 1 0;height:100%}
+        .chess-ctrl-panel{width:236px;flex-direction:column;align-items:stretch;justify-content:center;padding:12px 12px 58px;gap:10px}
         .chess-ctrl-group{justify-content:flex-start}
+        .chess-status-txt{text-align:left}
       }
 
-      .chess-promo-bg{position:absolute;inset:0;background:rgba(3,7,18,.8);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;z-index:35;border-radius:16px}
+      .chess-promo-bg{position:absolute;inset:0;background:rgba(3,7,18,.8);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;z-index:35;border-radius:14px}
       .chess-promo-card{background:linear-gradient(165deg,#1e293b,#090f24);border:2px solid #fde047;border-radius:18px;padding:16px;text-align:center;box-shadow:0 20px 48px rgba(0,0,0,.78);width:min(310px,90%)}
       .chess-promo-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
       .chess-promo-btn{border:2px solid rgba(255,255,255,.35);border-radius:12px;padding:10px 4px;background:linear-gradient(180deg,#334155,#0f172a);color:#fff;font-size:1.65rem;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;transition:transform .12s,border-color .12s}
@@ -158,6 +156,22 @@ const ChessGame = {
       .chess-promo-btn span{font-size:.64rem;font-weight:800;color:#fde68a}
     `;
     document.head.appendChild(st);
+  },
+
+  fitBoard() {
+    const stage = document.getElementById('chessBoardStage');
+    const cv = document.getElementById('chessCanvas');
+    if (!stage || !cv) return;
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const size = Math.max(160, Math.floor(Math.min(w, h)));
+    cv.style.width = size + 'px';
+    cv.style.height = size + 'px';
+    const topBar = document.getElementById('chTopBar');
+    const botBar = document.getElementById('chBotBar');
+    if (topBar) topBar.style.width = size + 'px';
+    if (botBar) botBar.style.width = size + 'px';
   },
 
   colorOf(p) {
@@ -254,24 +268,38 @@ const ChessGame = {
         <div class="chess-ctrl-panel">
           <div class="chess-ctrl-group">
             ${Object.entries(this.THEMES).map(([id, t]) =>
-              `<button type="button" class="btn3d dark sm" id="chTh_${id}" style="padding:4px 8px;font-size:.69rem" onclick="ChessGame.setTheme('${id}')">🎨 ${t.name}</button>`
+              `<button type="button" class="btn3d dark sm" id="chTh_${id}" style="padding:4px 7px;font-size:.68rem" onclick="ChessGame.setTheme('${id}')">🎨 ${t.name}</button>`
             ).join('')}
           </div>
           <div class="chess-ctrl-group">
-            <button type="button" class="btn3d primary sm" style="padding:4px 8px;font-size:.69rem" onclick="ChessGame.toggleFlip()">🔄 Putar</button>
-            <button type="button" id="chFsBtn" class="btn3d purple sm" style="padding:4px 8px;font-size:.69rem" onclick="ChessGame.toggleFullscreen()">⛶ Layar Penuh</button>
-            <button type="button" id="chResignBtn" class="btn3d rose sm" style="padding:4px 8px;font-size:.69rem" onclick="ChessGame.requestResign()">🏳️ Menyerah</button>
+            <button type="button" class="btn3d primary sm" style="padding:4px 7px;font-size:.68rem" onclick="ChessGame.toggleFlip()">🔄 Putar</button>
+            <button type="button" id="chFsBtn" class="btn3d purple sm" style="padding:4px 7px;font-size:.68rem" onclick="ChessGame.toggleFullscreen()">⛶ Penuh</button>
+            <button type="button" id="chResignBtn" class="btn3d rose sm" style="padding:4px 7px;font-size:.68rem" onclick="ChessGame.requestResign()">🏳️ Menyerah</button>
           </div>
           <div id="chStatusNote" class="chess-status-txt">
             Putih jalan duluan • Rokade, En Passant &amp; Promosi aktif.
           </div>
-          <button type="button" id="chDrawNextBtn" class="btn3d emerald sm" style="display:none;width:100%" onclick="App.nextRoundFromModal()">🔄 Mulai Ronde Berikutnya</button>
+          <button type="button" id="chDrawNextBtn" class="btn3d emerald sm" style="display:none;width:100%" onclick="ChessGame.nextRoundAfterDraw()">🔄 Mulai Ronde Berikutnya</button>
         </div>
       </div>`;
 
     document.getElementById('chessCanvas').addEventListener('pointerdown', e => this.onClick(e));
+    this._onFsChange = () => {
+      const btn = document.getElementById('chFsBtn');
+      if (btn) btn.textContent = document.fullscreenElement ? '🗗 Normal' : '⛶ Penuh';
+      setTimeout(() => this.fitBoard(), 60);
+    };
+    document.addEventListener('fullscreenchange', this._onFsChange);
+    const stageEl = document.getElementById('chessBoardStage');
+    if (window.ResizeObserver && stageEl) {
+      this._ro = new ResizeObserver(() => this.fitBoard());
+      this._ro.observe(stageEl);
+    }
+
     this.buildBoardCache(1024);
     this.updateThemeBtns();
+    this.fitBoard();
+    requestAnimationFrame(() => this.fitBoard());
     this.draw();
     this.updateHud();
   },
@@ -286,15 +314,12 @@ const ChessGame = {
 
   toggleFullscreen() {
     SFX.click();
-    const btn = document.getElementById('chFsBtn');
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen?.().then(() => {
-        if (btn) btn.textContent = '🗗 Normal';
-      }).catch(() => UI.toast('Gunakan layar penuh browser jika perangkat mendukung.'));
+      document.documentElement.requestFullscreen?.().catch(() => {
+        UI.toast('Browser perangkat ini membatasi mode layar penuh otomatis.');
+      });
     } else {
-      document.exitFullscreen?.().then(() => {
-        if (btn) btn.textContent = '⛶ Layar Penuh';
-      }).catch(() => {});
+      document.exitFullscreen?.().catch(() => {});
     }
   },
 
@@ -788,6 +813,10 @@ const ChessGame = {
     this.updateHud();
     this.syncIfHost();
   },
+   nextRoundAfterDraw() {
+  State.roundNumber++;
+  App.nextRoundFromModal();
+},
 
   /* =========================================================
      AI ALPHA-BETA MINIMAX + PIECE-SQUARE TABLES (4 LEVEL)
