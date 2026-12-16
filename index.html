@@ -84,11 +84,19 @@ body.force-portrait .game-workspace{flex-direction:column!important}
 .game-card.card-uno{border-color:rgba(250,204,21,.52)}
   .game-card.card-catur{border-color:rgba(56,189,248,.52)}
 
-/* MODE FULL LAYAR KHUSUS CATUR 3D */
-body.chess-fullscreen .topbar{display:none!important}
-body.chess-fullscreen #screenGame{padding:4px 6px}
-body.chess-fullscreen .game-header{margin-bottom:4px;padding:4px 8px;min-height:38px}
-body.chess-fullscreen .game-workspace{gap:0;padding:0;overflow:hidden}
+/* MODE FULL LAYAR PENUH KHUSUS CATUR 3D */
+body.chess-fullscreen .topbar,
+body.chess-fullscreen .game-header{display:none!important}
+body.chess-fullscreen #screenGame{
+  position:fixed!important;inset:0!important;
+  width:100vw!important;height:100vh!important;height:100dvh!important;
+  padding:0!important;margin:0!important;overflow:hidden!important;z-index:60!important;
+  background:radial-gradient(circle at 50% 35%,#162447 0%,#060a18 78%)!important;
+}
+body.chess-fullscreen .game-workspace{
+  width:100%!important;height:100%!important;padding:0!important;gap:0!important;overflow:hidden!important;
+}
+body.chess-fullscreen .comms-fab{right:8px;bottom:calc(6px + env(safe-area-inset-bottom, 0px))}
 .game-art{height:132px;border-radius:18px;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -14px 26px rgba(0,0,0,.45),0 6px 14px rgba(0,0,0,.35)}
 .game-art svg{width:100%;height:100%;display:block;filter:drop-shadow(0 8px 14px rgba(0,0,0,.42));transition:transform .28s ease}
 .game-card:hover .game-art svg{transform:scale(1.05) translateY(-2px)}
@@ -2522,6 +2530,6 @@ document.addEventListener('DOMContentLoaded', () => App.init());
 <script src="./modules/ludo.js?v=4"></script>
 <script src="./modules/jenderal.js?v=3"></script>
 <script src="./modules/uno.js?v=2"></script>
-  <script src="./modules/catur.js?v=3"></script>
+  <script src="./modules/catur.js?v=4"></script>
 </body>
 </html>
