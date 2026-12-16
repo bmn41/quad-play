@@ -2361,6 +2361,7 @@ const App = {
     // Masuk baru dari Lobby = selalu Game Pertama (Ronde 1)
     State.activeGame = null; State.roundNumber = 1; State.lastWinnerIdx = 0;
     document.getElementById('btnRoomShare').style.display = 'none';
+document.getElementById('btnRoomInvite').style.display = 'none';
     this.startGame(game, { maxPlayers, cardCount, online: false });
   },
 startGame(game, opts = {}) {
@@ -2377,10 +2378,7 @@ startGame(game, opts = {}) {
     this.lastOpts = opts;
     document.getElementById('arenaTitle').textContent = mod.title || game.toUpperCase();
     document.getElementById('arenaRoundBadge').textContent = `Ronde ${State.roundNumber}`;
-  document.getElementById('arenaTitle').textContent = mod.title || game.toUpperCase();
-    document.getElementById('arenaRoundBadge').textContent = `Ronde ${State.roundNumber}`;
     document.body.classList.toggle('chess-fullscreen', game === 'catur');
-    UI.showScreen('screenGame');
     UI.showScreen('screenGame');
     mod.init(opts);
     if (opts.online && State.isHost) {
@@ -2515,6 +2513,7 @@ window.addEventListener('error', (e) => {
   if (!e || !e.message || e.message === 'Script error.') return;
   try { UI.toast('⚠️ Error: ' + e.message); } catch (_) {}
 });
+  window.addEventListener('resize', () => App.resizeActiveCanvas());
 document.addEventListener('DOMContentLoaded', () => App.init());
 </script>
 <!-- MODUL GAME QUADPLAY -->
@@ -2523,6 +2522,6 @@ document.addEventListener('DOMContentLoaded', () => App.init());
 <script src="./modules/ludo.js?v=4"></script>
 <script src="./modules/jenderal.js?v=3"></script>
 <script src="./modules/uno.js?v=2"></script>
-  <script src="./modules/catur.js?v=2"></script>
+  <script src="./modules/catur.js?v=3"></script>
 </body>
 </html>
