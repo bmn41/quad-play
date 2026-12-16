@@ -830,5 +830,651 @@ const SnakeGame = {
   }
 };
 
+/* QP_UPGRADE_V2_START */
+Object.assign(SnakeGame, {
+  turnSeq: 1,
+  _waitingNet: false,
+  _netUnlockTimer: null,
+  _ro: null,
+  _onFsChange: null,
+  _onOrient: null,
+  _lastBoardPx: 0,
+  _boardCacheKey: '',
+  _diceRot: { x: -16, y: 20, z: 0 },
+  _lastRoll: null,
+  _lastRollId: 0,
+  _lastMove: null,
+  _lastMoveId: 0,
+  _fx: [],
+  _pawnState: [],
+  _audioCtx: null,
+  PAWNS: [
+    { id: 'blue',   hi: '#9be7ff', light: '#38bdf8', mid: '#0284c7', dark: '#07486e', hex: '#0ea5e9' },
+    { id: 'red',    hi: '#ff9a9a', light: '#f87171', mid: '#dc2626', dark: '#7f1d1d', hex: '#ef4444' },
+    { id: 'green',  hi: '#9cf7bc', light: '#4ade80', mid: '#16a34a', dark: '#14532d', hex: '#22c55e' },
+    { id: 'yellow', hi: '#fff7ad', light: '#fde047', mid: '#ca8a04', dark: '#713f12', hex: '#facc15' }
+  ],
+
+  destroy() {
+    clearInterval(this._rollIv);
+    clearTimeout(this._aiTimer);
+    clearTimeout(this._netUnlockTimer);
+    cancelAnimationFrame(this._raf);
+    if (this._ro) { this._ro.disconnect(); this._ro = null; }
+    if (this._onFsChange) { document.removeEventListener('fullscreenchange', this._onFsChange); this._onFsChange = null; }
+    if (this._onOrient) { window.removeEventListener('orientationchange', this._onOrient); this._onOrient = null; }
+    this.rolling = false;
+    this.animating = false;
+    this._waitingNet = false;
+    this._fx = [];
+  },
+
+  playDiceAudio() {
+    try {
+      const ctx = this._audioCtx || (this._audioCtx = new (window.AudioContext || window.webkitAudioContext)());
+      if (ctx.state === 'suspended') ctx.resume();
+      [0, 70, 135, 205, 285, 375, 480, 610].forEach((ms, i, arr) => {
+        setTimeout(() => {
+          const now = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+          const isFinal = i === arr.length - 1;
+          o.type = isFinal ? 'triangle' : 'square';
+          const f = isFinal ? 190 : (240 + Math.random() * 260);
+          o.frequency.setValueAtTime(f, now);
+          o.frequency.exponentialRampToValueAtTime(isFinal ? 85 : f * 0.55, now + (isFinal ? 0.09 : 0.045));
+          g.gain.setValueAtTime(isFinal ? 0.16 : 0.065, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + (isFinal ? 0.095 : 0.05));
+          o.connect(g); g.connect(ctx.destination);
+          o.start(now); o.stop(now + (isFinal ? 0.1 : 0.055));
+        }, ms);
+      });
+    } catch (_) { SFX.dice(); }
+  },
+
+  playPawnTap(pitch = 1) {
+    try {
+      const ctx = this._audioCtx || (this._audioCtx = new (window.AudioContext || window.webkitAudioContext)());
+      if (ctx.state === 'suspended') ctx.resume();
+      const now = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(320 * pitch, now);
+      o.frequency.exponentialRampToValueAtTime(140 * pitch, now + 0.065);
+      g.gain.setValueAtTime(0.13, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(now); o.stop(now + 0.075);
+    } catch (_) { SFX.move(); }
+  },
+
+  injectDiceStyles() {
+    const old = document.getElementById('ular3dStyle');
+    if (old) old.remove();
+    const st = document.createElement('style');
+    st.id = 'ular3dStyle';
+    st.textContent = `
+      .ular-fs-grid{width:100%;height:100%;display:grid;overflow:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"topbar" "roster" "board" "dock"}
+      .ular-topbar{grid-area:topbar;display:flex;align-items:center;justify-content:space-between;gap:5px;padding:5px 8px;background:rgba(8,14,34,.92);border-bottom:1px solid rgba(56,189,248,.22);z-index:10}
+      .ular-tb-l,.ular-tb-r{display:flex;align-items:center;gap:4px;flex-shrink:0}
+      .ular-tb-turn{flex:1;min-width:0;text-align:center;font-size:.74rem;font-weight:800;color:#fde047;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
+      .ular-rnd-pill{font-size:.66rem;font-weight:800;padding:3px 7px;border-radius:999px;background:rgba(30,58,138,.65);border:1px solid rgba(56,189,248,.4);color:#bae6fd;white-space:nowrap}
+      .ular-roster-area{grid-area:roster;display:flex;align-items:center;gap:5px;padding:4px 8px;background:rgba(12,20,46,.82);border-bottom:1px solid rgba(148,163,184,.16);overflow-x:auto;scrollbar-width:none}
+      .ular-roster-area::-webkit-scrollbar{display:none}
+      .ular-rchip{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:3px 8px;border-radius:999px;background:rgba(15,23,42,.82);border:1.5px solid var(--border);font-size:.7rem;font-weight:700;white-space:nowrap;flex-shrink:0}
+      .ular-rchip.active{box-shadow:0 0 12px rgba(251,191,36,.35);background:rgba(30,41,82,.95)}
+      .ular-stage{grid-area:board;position:relative;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center}
+      canvas#snakeCanvas{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:block;border-radius:14px;touch-action:none;background:transparent;box-shadow:0 22px 52px rgba(0,0,0,.85),0 0 0 1.5px rgba(251,191,36,.4)}
+      .ular-dock{grid-area:dock;display:flex;align-items:center;justify-content:center;gap:12px;padding:6px 10px 46px;background:rgba(10,16,38,.92);border-top:1px solid rgba(148,163,184,.2)}
+      .ular-dock-ctrl{display:flex;flex-direction:column;gap:5px;flex:1;max-width:340px;min-width:0}
+      .ular-dock-btns{display:flex;gap:6px}
+      .udice-stage{width:60px;height:60px;perspective:420px;position:relative;display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer}
+      .udice-shadow{position:absolute;bottom:2px;width:42px;height:11px;border-radius:50%;background:radial-gradient(ellipse,rgba(0,0,0,.62),rgba(0,0,0,0) 72%);pointer-events:none}
+      .udice-stage.bouncing .udice-shadow{animation:ularShadowBounce .78s ease-out}
+      .udice-bounce{width:46px;height:46px;transform-style:preserve-3d;position:relative}
+      .udice-stage.bouncing .udice-bounce{animation:ularDiceBounce .78s cubic-bezier(.22,.9,.34,1)}
+      .udice-cube3d{width:46px;height:46px;position:relative;transform-style:preserve-3d;transition:transform .78s cubic-bezier(.16,.84,.28,1)}
+      .udice-face{position:absolute;inset:0;border-radius:9px;background:radial-gradient(circle at 30% 25%,#fff 0%,#f1f5f9 65%,#cbd5e1 100%);border:2px solid #cbd5e1;box-shadow:inset 0 2px 5px rgba(255,255,255,.95),inset 0 -3px 6px rgba(15,23,42,.22);display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);padding:5px;gap:2px;backface-visibility:hidden}
+      .udice-face.f1{transform:rotateY(0deg) translateZ(23px)}
+      .udice-face.f2{transform:rotateY(90deg) translateZ(23px)}
+      .udice-face.f3{transform:rotateX(-90deg) translateZ(23px)}
+      .udice-face.f4{transform:rotateX(90deg) translateZ(23px)}
+      .udice-face.f5{transform:rotateY(-90deg) translateZ(23px)}
+      .udice-face.f6{transform:rotateY(180deg) translateZ(23px)}
+      .udice-pip{width:8.5px;height:8.5px;border-radius:50%;margin:auto;opacity:0;background:radial-gradient(circle at 35% 35%,#334155,#020617);box-shadow:inset 0 2px 2px rgba(0,0,0,.65),0 1px 0 rgba(255,255,255,.75)}
+      .udice-pip.on{opacity:1}
+      .udice-pip.red{background:radial-gradient(circle at 35% 35%,#ff5a5a,#991b1b);width:9.5px;height:9.5px}
+      @keyframes ularDiceBounce{0%{transform:translateY(0) scale(1)}22%{transform:translateY(-22px) scale(1.12)}48%{transform:translateY(3px) scale(.95)}68%{transform:translateY(-10px) scale(1.04)}100%{transform:translateY(0) scale(1)}}
+      @keyframes ularShadowBounce{0%{transform:scale(1);opacity:.85}22%{transform:scale(.58);opacity:.38}48%{transform:scale(1.08);opacity:.9}68%{transform:scale(.76);opacity:.55}100%{transform:scale(1);opacity:.85}}
+      @media (orientation:landscape) and (min-width:560px){
+        .ular-fs-grid{grid-template-columns:minmax(0,1fr) clamp(220px,25vw,280px);grid-template-rows:auto auto minmax(0,1fr);grid-template-areas:"board topbar" "board dock" "board roster"}
+        .ular-stage{padding:4px}
+        .ular-topbar{border-left:1px solid var(--border);padding:8px;flex-wrap:wrap}
+        .ular-tb-turn{width:100%;order:3;text-align:left;padding:4px 2px 0;font-size:.76rem}
+        .ular-dock{flex-direction:column;gap:8px;padding:10px;border-top:none;border-left:1px solid var(--border);border-bottom:1px solid var(--border)}
+        .ular-dock-ctrl{width:100%;max-width:none}
+        .ular-roster-area{flex-direction:column;align-items:stretch;gap:6px;padding:10px 10px 56px;overflow-y:auto;overflow-x:hidden;border-bottom:none;border-left:1px solid var(--border)}
+        .ular-rchip{border-radius:11px;padding:7px 10px;font-size:.75rem}
+      }
+    `;
+    document.head.appendChild(st);
+  },
+
+  buildDice3DHtml() {
+    const pipsMap = { 1:[4], 2:[0,8], 3:[0,4,8], 4:[0,2,6,8], 5:[0,2,4,6,8], 6:[0,2,3,5,6,8] };
+    let faces = '';
+    for (let f = 1; f <= 6; f++) {
+      const on = pipsMap[f], isRed = f === 1 || f === 6;
+      let dots = '';
+      for (let i = 0; i < 9; i++) dots += `<span class="udice-pip ${on.includes(i) ? 'on' : ''} ${isRed ? 'red' : ''}"></span>`;
+      faces += `<div class="udice-face f${f}">${dots}</div>`;
+    }
+    return `<div id="ularDiceStage" class="udice-stage" onclick="SnakeGame.roll(false)" title="Klik untuk kocok dadu 3D"><div class="udice-shadow"></div><div class="udice-bounce"><div id="ularDiceCube" class="udice-cube3d">${faces}</div></div></div>`;
+  },
+
+  spinDice3D(val, animate = true) {
+    const faceTarget = { 1:{x:0,y:0}, 2:{x:0,y:-90}, 3:{x:90,y:0}, 4:{x:-90,y:0}, 5:{x:0,y:90}, 6:{x:0,y:180} }[val] || {x:0,y:0};
+    const stage = document.getElementById('ularDiceStage'), cube = document.getElementById('ularDiceCube');
+    if (!cube) return;
+    if (!animate) {
+      this._diceRot = { x: faceTarget.x - 14, y: faceTarget.y + 18, z: 0 };
+      cube.style.transition = 'none';
+      cube.style.transform = `rotateX(${this._diceRot.x}deg) rotateY(${this._diceRot.y}deg)`;
+      return;
+    }
+    const cx = Math.round(this._diceRot.x / 360) * 360, cy = Math.round(this._diceRot.y / 360) * 360;
+    const sx = (2 + Math.floor(Math.random() * 2)) * 360, sy = (2 + Math.floor(Math.random() * 2)) * 360;
+    this._diceRot = { x: cx + sx + faceTarget.x - 10 + Math.round((Math.random() - 0.5) * 10), y: cy + sy + faceTarget.y + 12 + Math.round((Math.random() - 0.5) * 10), z: 0 };
+    if (stage) { stage.classList.remove('bouncing'); void stage.offsetWidth; stage.classList.add('bouncing'); }
+    cube.style.transition = 'transform .78s cubic-bezier(.16,.84,.28,1)';
+    cube.style.transform = `rotateX(${this._diceRot.x}deg) rotateY(${this._diceRot.y}deg)`;
+  },
+
+  fitBoard() {
+    const stage = document.getElementById('ularBoardStage'), cv = document.getElementById('snakeCanvas');
+    if (!stage || !cv) return;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const isLand = window.innerWidth > window.innerHeight && window.innerWidth >= 560;
+    const size = Math.max(180, Math.floor(Math.min(w, h) - (isLand ? 8 : 4)));
+    if (this._lastBoardPx === size) return;
+    this._lastBoardPx = size;
+    cv.style.width = size + 'px'; cv.style.height = size + 'px';
+  },
+
+  toggleFullscreen() {
+    SFX.click();
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => UI.toast('Gunakan layar penuh browser.'));
+    else document.exitFullscreen?.().catch(() => {});
+  },
+
+  boardMetrics(W) {
+    const pad = Math.round(W * 0.042);
+    const slabH = Math.round(W * 0.022);
+    const padY = Math.round(W * 0.031);
+    const inner = W - pad * 2;
+    const cell = inner / 10;
+    return { pad, padY, inner, cell, slabH };
+  },
+
+  cellXY(num, W) {
+    const { pad, padY, cell } = this.boardMetrics(W);
+    const n = Math.max(1, Math.min(100, Number(num) || 1));
+    const idx = n - 1, row = Math.floor(idx / 10);
+    const col = row % 2 === 0 ? (idx % 10) : (9 - (idx % 10));
+    return [pad + col * cell + cell / 2, padY + (9 - row) * cell + cell / 2];
+  },
+
+  boardSize() { return document.getElementById('snakeCanvas')?.width || 900; },
+
+  buildBoardCache(W) {
+    const key = String(W);
+    if (this._boardCache && this._boardCacheKey === key) return;
+    const off = document.createElement('canvas');
+    off.width = W; off.height = W;
+    const ctx = off.getContext('2d');
+    const { pad, padY, inner, cell, slabH } = this.boardMetrics(W);
+    const faceH = W - slabH;
+
+    // 1. Ketebalan 3D sisi bawah bingkai papan
+    this.rRect(ctx, 0, faceH - 22, W, slabH + 22, 18);
+    const slG = ctx.createLinearGradient(0, faceH - 4, 0, W);
+    slG.addColorStop(0, '#5a1212'); slG.addColorStop(1, '#260606');
+    ctx.fillStyle = slG; ctx.fill();
+
+    // 2. Bingkai Merah Kayu Glossy 3D
+    this.rRect(ctx, 0, 0, W, faceH, 18);
+    const fg = ctx.createLinearGradient(0, 0, W, faceH);
+    fg.addColorStop(0, '#dc2626'); fg.addColorStop(0.5, '#991b1b'); fg.addColorStop(1, '#450a0a');
+    ctx.fillStyle = fg; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.32)'; ctx.lineWidth = 3;
+    this.rRect(ctx, 2, 2, W - 4, faceH - 4, 17); ctx.stroke();
+    ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.6;
+    ctx.strokeRect(pad - 6, padY - 6, inner + 12, inner + 12);
+
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(pad - 3, padY - 3, inner + 6, inner + 6);
+
+    // 3. 100 Petak 3D Realistis
+    for (let i = 1; i <= 100; i++) {
+      const [cx, cy] = this.cellXY(i, W);
+      const x = cx - cell / 2, y = cy - cell / 2;
+      const idx = i - 1, row = Math.floor(idx / 10);
+      const col = row % 2 === 0 ? (idx % 10) : (9 - (idx % 10));
+      const isBlue = (row + col) % 2 === 0;
+      const g = ctx.createLinearGradient(x, y, x + cell, y + cell);
+      if (i === 100) { g.addColorStop(0, '#fef9c3'); g.addColorStop(0.5, '#f59e0b'); g.addColorStop(1, '#b45309'); }
+      else if (i === 1) { g.addColorStop(0, '#d1fae5'); g.addColorStop(1, '#34d399'); }
+      else if (isBlue) { g.addColorStop(0, '#55a3ff'); g.addColorStop(1, '#1d4ed8'); }
+      else { g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#e2ebf6'); }
+      ctx.fillStyle = g; ctx.fillRect(x, y, cell, cell);
+      ctx.strokeStyle = 'rgba(255,255,255,0.48)'; ctx.lineWidth = 1.2;
+      ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+      ctx.strokeStyle = isBlue ? 'rgba(15,23,42,0.24)' : 'rgba(30,58,138,0.18)'; ctx.lineWidth = 1;
+      ctx.strokeRect(x, y, cell, cell);
+
+      const art = this.TILE_ART[i];
+      if (art) this.drawTileIllustration(ctx, art, cx, cy + cell * 0.08, cell * 0.34, isBlue);
+
+      ctx.save();
+      ctx.font = `900 ${Math.round(cell * 0.21)}px "Plus Jakarta Sans",sans-serif`;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillStyle = i === 100 ? '#451a03' : (i === 1 ? '#064e3b' : (isBlue ? 'rgba(255,255,255,0.95)' : '#1e3a8a'));
+      if (isBlue && i !== 100 && i !== 1) { ctx.shadowColor = 'rgba(0,0,0,0.4)'; ctx.shadowBlur = 2; }
+      ctx.fillText(String(i), x + 5, y + 4);
+      ctx.restore();
+    }
+
+    // Lipatan papan fisik + cahaya studio hangat
+    const fold = ctx.createLinearGradient(W / 2 - 7, 0, W / 2 + 7, 0);
+    fold.addColorStop(0, 'rgba(0,0,0,0)'); fold.addColorStop(0.5, 'rgba(15,23,42,0.18)'); fold.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = fold; ctx.fillRect(W / 2 - 7, padY, 14, inner);
+
+    Object.entries(this.LADDERS).forEach(([a, b]) => this.draw3DLadder(ctx, +a, +b, W));
+    Object.entries(this.SNAKES).forEach(([a, b], idx) => this.draw3DSnake(ctx, +a, +b, W, this.SNAKE_THEMES[idx % this.SNAKE_THEMES.length], idx));
+
+    const sheen = ctx.createRadialGradient(pad + inner * 0.2, padY + inner * 0.15, 20, pad + inner * 0.5, padY + inner * 0.5, inner * 0.9);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.11)'); sheen.addColorStop(0.6, 'rgba(255,255,255,0)'); sheen.addColorStop(1, 'rgba(0,0,0,0.14)');
+    ctx.fillStyle = sheen; ctx.fillRect(pad, padY, inner, inner);
+
+    this._boardCache = off; this._boardCacheKey = key;
+  },
+
+  drawConePawn3D(ctx, x, y, pal, R, opts = {}) {
+    const lift = opts.lift || 0, sx = opts.scaleX || 1, sy = opts.scaleY || 1, hi = !!opts.hi, pulse = opts.pulse || 0;
+    const H = R * 2.42;
+    ctx.save(); ctx.translate(x, y);
+    if (hi) {
+      const rr = R * (1.28 + pulse * 0.2);
+      ctx.beginPath(); ctx.ellipse(0, 2, rr, rr * 0.55, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(253,224,71,${0.25 + pulse * 0.18})`; ctx.fill();
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.8; ctx.stroke();
+    }
+    const shScale = Math.max(0.55, 1 - lift * 0.012);
+    ctx.save(); ctx.translate(-R * 0.38 - lift * 0.22, R * 0.2); ctx.rotate(-0.18);
+    const sg = ctx.createRadialGradient(0, 0, R * 0.15, 0, 0, R * 1.4 * shScale);
+    sg.addColorStop(0, `rgba(0,0,0,${Math.max(0.14, 0.42 - lift * 0.006)})`); sg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(0, 0, R * 1.35 * shScale, R * 0.54 * shScale, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.beginPath(); ctx.ellipse(0, 2.5, R * 1.02 * shScale, R * 0.42 * shScale, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.18, 0.58 - lift * 0.012)})`; ctx.fill();
+
+    ctx.translate(0, -lift); ctx.scale(sx, sy);
+    const topR = R * 0.34;
+    const bodyG = ctx.createLinearGradient(-R * 1.05, -H * 0.35, R * 0.95, 0);
+    bodyG.addColorStop(0, pal.dark); bodyG.addColorStop(0.18, pal.mid); bodyG.addColorStop(0.4, pal.hi || pal.light);
+    bodyG.addColorStop(0.65, pal.hex); bodyG.addColorStop(0.92, pal.dark); bodyG.addColorStop(1, pal.light);
+
+    ctx.beginPath();
+    ctx.moveTo(-R, -1);
+    ctx.bezierCurveTo(-R * 0.9, -H * 0.28, -R * 0.52, -H * 0.58, -topR, -H + topR * 0.95);
+    ctx.bezierCurveTo(-topR * 0.85, -H - topR * 0.25, topR * 0.85, -H - topR * 0.25, topR, -H + topR * 0.95);
+    ctx.bezierCurveTo(R * 0.52, -H * 0.58, R * 0.9, -H * 0.28, R, -1);
+    ctx.ellipse(0, -1, R, R * 0.4, 0, 0, Math.PI, false);
+    ctx.closePath();
+    ctx.fillStyle = bodyG; ctx.fill();
+    ctx.strokeStyle = hi ? '#fef08a' : 'rgba(15,23,42,0.62)'; ctx.lineWidth = hi ? 2.4 : 1.5; ctx.stroke();
+
+    ctx.beginPath();
+    ctx.ellipse(-topR * 0.28, -H + topR * 0.52, topR * 0.32, topR * 0.2, -0.45, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fill();
+    ctx.restore();
+  },
+
+  init(opts = {}) {
+    this.destroy();
+    this.injectDiceStyles();
+    this.online = !!opts.online;
+    this._lastBoardPx = 0; this._boardCache = null; this._boardCacheKey = '';
+    const n = opts.maxPlayers || 4;
+    this.players = Array.from({ length: n }, (_, i) => ({
+      name: this.online ? (State.roomPlayers[i]?.nick || (i === 0 ? 'Host' : `Menunggu P${i+1}`)) : (i === 0 ? (State.user?.nickname || 'Kamu') : `AI ${i}`),
+      pos: 1, color: this.PAWNS[i].hex, palIdx: i, isAI: !this.online && i > 0, reroll: 2
+    }));
+    this.turn = State.roundNumber > 1 ? (State.lastWinnerIdx % n) : 0;
+    this.turnSeq = 1; this.dice = 1; this.rolling = false; this.animating = false; this.over = false; this._waitingNet = false;
+    this._lastRoll = null; this._lastRollId = 0; this._lastMove = null; this._lastMoveId = 0;
+    this._fx = [];
+    this._pawnState = this.players.map(() => ({ lift: 0, sx: 1, sy: 1 }));
+
+    document.getElementById('gameWorkspace').innerHTML = `
+      <div class="ular-fs-grid">
+        <div class="ular-topbar">
+          <div class="ular-tb-l">
+            <button type="button" class="btn3d dark sm" style="padding:5px 9px;font-size:.72rem" onclick="App.exitToLobby()">⬅ Lobby</button>
+            <span id="ularRoundBadge" class="ular-rnd-pill">Ronde ${State.roundNumber}</span>
+          </div>
+          <div id="ularTopTurnTxt" class="ular-tb-turn">Giliran...</div>
+          <div class="ular-tb-r">
+            <button type="button" id="ularBtnSync" class="btn3d dark sm" style="display:none;padding:5px 7px;font-size:.7rem" onclick="Net.forceResync()">🟢</button>
+            <button type="button" id="ularBtnInvite" class="btn3d emerald sm" style="display:none;padding:5px 7px;font-size:.7rem" onclick="UI.openOnlineHub()">🤝</button>
+            <button type="button" id="ularBtnShare" class="btn3d purple sm" style="display:none;padding:5px 7px;font-size:.7rem" onclick="Net.copyRoomCode()">📋</button>
+            <button type="button" id="ularFsBtn" class="btn3d primary sm" style="padding:5px 8px;font-size:.7rem" onclick="SnakeGame.toggleFullscreen()">⛶</button>
+          </div>
+        </div>
+        <div id="snakeRoster" class="ular-roster-area"></div>
+        <div class="ular-stage" id="ularBoardStage">
+          <canvas id="snakeCanvas" width="900" height="900"></canvas>
+        </div>
+        <div class="ular-dock">
+          ${this.buildDice3DHtml()}
+          <div class="ular-dock-ctrl">
+            <div class="ular-dock-btns">
+              <button id="snakeRollBtn" class="btn3d gold" style="flex:1.4;padding:9px 12px;font-size:.82rem" onclick="SnakeGame.roll(false)">🎲 Kocok Dadu</button>
+              <button id="snakeRerollBtn" class="btn3d purple sm" style="flex:1;padding:8px 8px;font-size:.74rem" onclick="SnakeGame.roll(true)">⚡ Taktik (<span id="snakeReCnt">2</span>)</button>
+            </div>
+            <div id="ularHintTxt" class="small-muted" style="font-size:.7rem">Dadu 6 = bonus kocok lagi! Capai Petak 100 🏆</div>
+          </div>
+        </div>
+      </div>`;
+
+    this._onFsChange = () => {
+      const b = document.getElementById('ularFsBtn');
+      if (b) b.textContent = document.fullscreenElement ? '🗗' : '⛶';
+      this._lastBoardPx = 0; setTimeout(() => this.fitBoard(), 60);
+    };
+    document.addEventListener('fullscreenchange', this._onFsChange);
+    this._onOrient = () => { this._lastBoardPx = 0; setTimeout(() => this.fitBoard(), 120); };
+    window.addEventListener('orientationchange', this._onOrient);
+    const stageEl = document.getElementById('ularBoardStage');
+    if (window.ResizeObserver && stageEl) { this._ro = new ResizeObserver(() => this.fitBoard()); this._ro.observe(stageEl); }
+
+    const W = 900;
+    this._visXY = this.players.map(p => this.cellXY(p.pos, W));
+    this.buildBoardCache(W);
+    this.spinDice3D(1, false);
+    this.fitBoard();
+    requestAnimationFrame(() => this.fitBoard());
+    this.draw();
+    this.updateHud();
+
+    if (!this.online && this.players[this.turn]?.isAI) {
+      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(false); }, 1100);
+    }
+  },
+
+  setWaitNetLock(ms = 4500) {
+    this._waitingNet = true; this.updateHud();
+    clearTimeout(this._netUnlockTimer);
+    this._netUnlockTimer = setTimeout(() => {
+      if (this._waitingNet) { this._waitingNet = false; this.updateHud(); if (State.roomCode) Net.forceResync(true); }
+    }, ms);
+  },
+
+  roll(tactical) {
+    if (this.rolling || this.animating || this.over || this._waitingNet) return;
+    const p = this.players[this.turn];
+    if (!this.online && p.isAI) return;
+    if (this.online && State.roomPlayers.length < 2) return UI.toast('⏳ Menunggu teman masuk Room...');
+    if (this.online && this.turn !== State.seatIndex) return UI.toast('Tunggu giliranmu!');
+    if (tactical && p.reroll <= 0) return UI.toast('Kesempatan Dadu Taktik habis!');
+    if (this.online && !State.isHost) {
+      this.setWaitNetLock(4500);
+      Net.broadcast({ type: 'ACTION', payload: { tactical: !!tactical, seat: State.seatIndex, turnSeq: this.turnSeq } });
+      return;
+    }
+    this.execRoll(!!tactical);
+  },
+
+  handleRemoteAction(p) {
+    if (!p || this.rolling || this.animating || this.over) return;
+    if (typeof p.seat === 'number' && p.seat !== this.turn) return;
+    if (typeof p.turnSeq === 'number' && p.turnSeq !== this.turnSeq) return;
+    this.execRoll(!!p.tactical);
+  },
+
+  execRoll(tactical) {
+    if (this.rolling || this.animating || this.over) return;
+    this.rolling = true;
+    this.turnSeq++;
+    const p = this.players[this.turn];
+    let val = 1 + Math.floor(Math.random() * 6);
+    if (tactical && p.reroll > 0) {
+      p.reroll--;
+      const alt = 1 + Math.floor(Math.random() * 6);
+      const score = v => { const t = p.pos + v; return this.LADDERS[t] ? 100 : (this.SNAKES[t] ? -50 : v); };
+      val = score(alt) > score(val) ? alt : val;
+    }
+    this.dice = val;
+    this._lastRollId++;
+    this._lastRoll = { id: this._lastRollId, pi: this.turn, val };
+    this.syncIfHost();
+    this.playDiceAudio();
+    this.spinDice3D(val, true);
+    this.updateHud();
+
+    clearTimeout(this._aiTimer);
+    this._aiTimer = setTimeout(() => {
+      this.rolling = false;
+      if (!this.over) this.movePlayer(val);
+    }, 820);
+  },
+
+  buildWaypoints(startPos, val, W) {
+    const waypoints = [{ xy: this.cellXY(startPos, W) }];
+    let cur = startPos, dir = 1;
+    for (let s = 0; s < val; s++) {
+      if (cur === 100) dir = -1;
+      cur += dir;
+      waypoints.push({ xy: this.cellXY(cur, W), hop: true, dur: 220, sfx: 'move' });
+    }
+    let finalPos = cur, special = '';
+    if (this.LADDERS[cur]) {
+      finalPos = this.LADDERS[cur]; special = 'ladder';
+      waypoints.push({ xy: this.cellXY(finalPos, W), hop: false, dur: 650, sfx: 'ladder' });
+    } else if (this.SNAKES[cur]) {
+      finalPos = this.SNAKES[cur]; special = 'snake';
+      const sIdx = Math.max(0, Object.keys(this.SNAKES).indexOf(String(cur)));
+      for (let k = 1; k <= 8; k++) {
+        waypoints.push({ xy: this.snakePoint(cur, finalPos, k / 8, W, sIdx), hop: false, dur: 95, sfx: k === 1 ? 'snake' : '' });
+      }
+    }
+    return { waypoints, finalPos, midPos: cur, special };
+  },
+
+  animatePath(pIdx, waypoints, onDone) {
+    cancelAnimationFrame(this._raf);
+    const W = this.boardSize();
+    if (!Array.isArray(waypoints) || waypoints.length < 2) {
+      this.animating = false; this.draw(); onDone?.(); return;
+    }
+    this.animating = true;
+    let seg = 0, segStart = performance.now();
+    const pColor = this.players[pIdx]?.color || '#38bdf8';
+    const run = (now) => {
+      if (seg >= waypoints.length - 1) {
+        const last = waypoints[waypoints.length - 1];
+        this._visXY[pIdx] = (last && Array.isArray(last.xy)) ? last.xy.slice() : this.cellXY(this.players[pIdx]?.pos || 1, W);
+        this._pawnState[pIdx] = { lift: 0, sx: 1, sy: 1 };
+        this._fx = this._fx.filter(f => (now - f.start) < f.dur);
+        if (this._fx.length > 0) { this.draw(); this._raf = requestAnimationFrame(run); return; }
+        this.animating = false; this.draw(); onDone?.(); return;
+      }
+      const p0 = waypoints[seg], p1 = waypoints[seg + 1];
+      const dur = p1.dur || 220;
+      const t = Math.min(1, (now - segStart) / dur);
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      const lift = p1.hop ? Math.sin(t * Math.PI) * 24 : 0;
+      let sx = 1, sy = 1;
+      if (p1.hop) {
+        if (t > 0.82) { const k = (t - 0.82) / 0.18; sx = 1 + 0.16 * Math.sin(k * Math.PI); sy = 1 - 0.14 * Math.sin(k * Math.PI); }
+        else { sx = 0.94; sy = 1.08; }
+      }
+      this._visXY[pIdx] = [p0.xy[0] + (p1.xy[0] - p0.xy[0]) * ease, p0.xy[1] + (p1.xy[1] - p0.xy[1]) * ease];
+      this._pawnState[pIdx] = { lift, sx, sy };
+      if (t >= 1) {
+        this._fx.push({ x: p1.xy[0], y: p1.xy[1], color: p1.sfx === 'snake' ? '#fb7185' : (p1.sfx === 'ladder' ? '#fde047' : pColor), maxR: p1.hop ? 24 : 38, start: now, dur: 300 });
+        if (p1.sfx === 'move') this.playPawnTap(0.95 + seg * 0.05);
+        else if (p1.sfx === 'ladder') SFX.capture();
+        else if (p1.sfx === 'snake') SFX.err();
+        seg++; segStart = now;
+      }
+      this._fx = this._fx.filter(f => (now - f.start) < f.dur);
+      this.draw();
+      this._raf = requestAnimationFrame(run);
+    };
+    this._raf = requestAnimationFrame(run);
+  },
+
+  movePlayer(val) {
+    const pIdx = this.turn, p = this.players[pIdx], W = this.boardSize();
+    const startPos = p.pos;
+    const { waypoints, finalPos, midPos, special } = this.buildWaypoints(startPos, val, W);
+    const specialMsg = special === 'ladder' ? `🪜 ${p.name} naik tangga ${midPos} → ${finalPos}!` : (special === 'snake' ? `🐍 ${p.name} meluncur ular ${midPos} → ${finalPos}!` : '');
+    this._lastMoveId++;
+    this._lastMove = { id: this._lastMoveId, pi: pIdx, fromPos: startPos, val, toPos: finalPos };
+    p.pos = finalPos;
+    this.animatePath(pIdx, waypoints, () => {
+      if (specialMsg) UI.toast(specialMsg);
+      if (p.pos === 100) {
+        this.over = true; this.turnSeq++; this.draw(); this.updateHud(); this.syncIfHost();
+        const sorted = this.players.map((pl, idx) => ({ seat: idx, name: pl.name, pos: pl.pos }))
+          .sort((a, b) => (b.pos - a.pos) || (a.seat === this.turn ? -1 : 1));
+        const rankings = sorted.map((x, i) => ({ seat: x.seat, name: x.name, rank: i + 1, detail: x.pos === 100 ? 'Mencapai Petak 100 🏆' : `Petak ${x.pos}` }));
+        App.declareWinner('ular', this.turn, `🏆 ${p.name} Menang Ular Tangga 3D!`, false, rankings);
+        return;
+      }
+      if (val !== 6) this.turn = (this.turn + 1) % this.players.length;
+      else UI.toast(`🎲 ${p.name} dapat 6! Bonus kocok lagi!`);
+      this.turnSeq++;
+      this.draw(); this.updateHud(); this.syncIfHost();
+      if (!this.over && !this.online && this.players[this.turn].isAI) {
+        this._aiTimer = setTimeout(() => {
+          if (this.over) return;
+          const ai = this.players[this.turn];
+          this.execRoll((State.aiLevel === 'sulit' || State.aiLevel === 'extrim') && ai.reroll > 0 && Math.random() < 0.45);
+        }, 1050);
+      }
+    });
+  },
+
+  updateHud() {
+    const cur = this.players[this.turn];
+    const inRoom = Boolean(this.online && State.roomCode);
+    const rnd = document.getElementById('ularRoundBadge'); if (rnd) rnd.textContent = `Ronde ${State.roundNumber}`;
+    const bSync = document.getElementById('ularBtnSync');
+    if (bSync) { bSync.style.display = inRoom ? 'inline-flex' : 'none'; const q = window.Net?.netQuality || 'good'; bSync.textContent = q === 'good' ? '🟢' : (q === 'slow' ? '🟡' : '🔴'); }
+    const bInv = document.getElementById('ularBtnInvite'); if (bInv) bInv.style.display = (inRoom && State.isHost) ? 'inline-flex' : 'none';
+    const bShr = document.getElementById('ularBtnShare'); if (bShr) bShr.style.display = inRoom ? 'inline-flex' : 'none';
+
+    if (cur) {
+      const h = `<span style="color:${cur.color}">●</span> Giliran: ${cur.name}`;
+      const t1 = document.getElementById('ularTopTurnTxt'); if (t1) t1.innerHTML = h;
+      const t2 = document.getElementById('arenaTurnInfo'); if (t2) t2.innerHTML = h;
+    }
+    const myIdx = this.online ? State.seatIndex : 0;
+    const isMyTurn = !this.over && (this.online ? this.turn === myIdx : !cur?.isAI);
+    const myReroll = this.players[myIdx]?.reroll || 0;
+    const rc = document.getElementById('snakeReCnt'); if (rc) rc.textContent = myReroll;
+    const rb = document.getElementById('snakeRollBtn');
+    const tb = document.getElementById('snakeRerollBtn');
+    if (rb) {
+      rb.disabled = !isMyTurn || this.rolling || this.animating || this._waitingNet;
+      rb.textContent = this._waitingNet ? '⏳ Mengirim...' : (this.rolling ? '🎲 Mengocok...' : '🎲 Kocok Dadu');
+    }
+    if (tb) tb.disabled = !isMyTurn || this.rolling || this.animating || this._waitingNet || myReroll <= 0;
+    const roster = document.getElementById('snakeRoster');
+    if (roster) {
+      roster.innerHTML = this.players.map((p, i) => `
+        <div class="ular-rchip ${i === this.turn ? 'active' : ''}" style="border-color:${i === this.turn ? p.color : 'var(--border)'}">
+          <span><b style="color:${p.color}">●</b> ${p.name}${i === myIdx ? ' (Kamu)' : ''}</span>
+          <strong style="color:#fde047">#${p.pos}</strong>
+        </div>`).join('');
+    }
+  },
+
+  draw() {
+    this.fitBoard();
+    const cv = document.getElementById('snakeCanvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), W = cv.width;
+    this.buildBoardCache(W);
+    ctx.drawImage(this._boardCache, 0, 0);
+
+    const now = performance.now();
+    for (const fx of this._fx) {
+      const t = Math.min(1, (now - fx.start) / fx.dur);
+      ctx.save(); ctx.globalAlpha = 1 - t;
+      ctx.beginPath(); ctx.ellipse(fx.x, fx.y + 2, 8 + t * fx.maxR, (8 + t * fx.maxR) * 0.55, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = fx.color; ctx.lineWidth = 4 * (1 - t); ctx.stroke(); ctx.restore();
+    }
+
+    const items = this.players.map((p, idx) => {
+      const raw = this._visXY[idx];
+      const xy = (Array.isArray(raw) && Number.isFinite(raw[0])) ? raw : this.cellXY(p.pos, W);
+      const ox = (idx % 2 === 0 ? -12 : 12) * (W / 900);
+      const oy = (idx < 2 ? -9 : 11) * (W / 900);
+      const ps = this._pawnState[idx] || { lift: 0, sx: 1, sy: 1 };
+      return { p, idx, x: xy[0] + ox, y: xy[1] + oy, lift: ps.lift, sx: ps.sx, sy: ps.sy };
+    }).sort((a, b) => a.y - b.y);
+
+    const baseRad = W * 0.0175;
+    const pulse = (Math.sin(now / 180) + 1) * 0.5;
+    for (const it of items) {
+      const pal = this.PAWNS[(it.p.palIdx ?? it.idx) % this.PAWNS.length] || this.PAWNS[0];
+      const isTurn = it.idx === this.turn && !this.over;
+      this.drawConePawn3D(ctx, it.x, it.y, pal, baseRad * (isTurn ? 1.08 : 1), {
+        lift: it.lift, scaleX: it.sx, scaleY: it.sy, hi: isTurn, pulse
+      });
+    }
+  },
+
+  snapshot() {
+    return { players: this.players, turn: this.turn, turnSeq: this.turnSeq, dice: this.dice, rolling: this.rolling, over: this.over, lastRoll: this._lastRoll, lastMove: this._lastMove };
+  },
+
+  applySnapshot(s) {
+    if (!s) return;
+    this._waitingNet = false; clearTimeout(this._netUnlockTimer);
+    const W = this.boardSize();
+    const isFreshRoll = s.lastRoll && s.lastRoll.id && s.lastRoll.id !== this._lastRollId;
+    const isFreshMove = s.lastMove && s.lastMove.id && s.lastMove.id !== this._lastMoveId;
+    this.turn = s.turn; this.turnSeq = Number(s.turnSeq || this.turnSeq);
+    this.dice = s.dice || 1; this.rolling = !!s.rolling; this.over = !!s.over;
+
+    if (isFreshRoll) {
+      this._lastRollId = s.lastRoll.id; this._lastRoll = s.lastRoll;
+      this.playDiceAudio(); this.spinDice3D(s.lastRoll.val || this.dice, true);
+    } else if (!this.rolling) {
+      this.spinDice3D(this.dice, false);
+    }
+
+    if (isFreshMove && this.players.length === (s.players || []).length) {
+      this._lastMoveId = s.lastMove.id; this._lastMove = s.lastMove;
+      const m = s.lastMove, finalPlayers = s.players;
+      const { waypoints } = this.buildWaypoints(m.fromPos, m.val, W);
+      this.animatePath(m.pi, waypoints, () => {
+        this.players = finalPlayers;
+        this._visXY = this.players.map(p => this.cellXY(p.pos, W));
+        this.draw(); this.updateHud();
+      });
+      return;
+    }
+
+    cancelAnimationFrame(this._raf);
+    this.animating = false; this.players = s.players;
+    this._visXY = this.players.map(p => this.cellXY(p.pos, W));
+    this._pawnState = this.players.map(() => ({ lift: 0, sx: 1, sy: 1 }));
+    this.draw(); this.updateHud();
+  }
+});
+/* QP_UPGRADE_V2_END */
+
 window.SnakeGame = SnakeGame;
 if (window.GameModules) GameModules.register('ular', SnakeGame);

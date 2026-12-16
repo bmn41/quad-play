@@ -195,6 +195,14 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
 .res-rank-row.is-me{border-color:#38bdf8;background:rgba(30,58,138,.55)}
 .res-rank-row.is-win{border-color:#fbbf24;box-shadow:0 0 12px rgba(251,191,36,.25)}
 .res-rank-row.is-lose{border-color:rgba(244,63,94,.45)}
+/* QP_ADMIN_CSS_START */
+.game-card{gap:8px;padding:12px}
+.game-card h3{justify-content:center;text-align:center;font-size:.98rem;margin:2px 0 0}
+.adm-u-card{background:rgba(15,23,42,.85);border:1px solid var(--border);border-radius:14px;padding:10px;margin-bottom:9px}
+.adm-g-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin:8px 0}
+.adm-g-btn{border:1.5px solid rgba(148,163,184,.3);border-radius:9px;padding:6px 4px;background:#0b132b;color:#94a3b8;font-size:.7rem;font-weight:800;cursor:pointer;transition:.12s}
+.adm-g-btn.on{background:linear-gradient(180deg,#10b981,#047857);border-color:#6ee7b7;color:#fff}
+/* QP_ADMIN_CSS_END */
 </style>
 </head>
 <body>
@@ -219,6 +227,7 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
     </div>
     <div class="top-actions">
       <button type="button" class="pill" onclick="UI.openLeaderboard()">🏆 Rank</button>
+      <button type="button" id="btnOpenAdmin" class="pill" style="display:none;border-color:#fbbf24;color:#fde047" onclick="UI.openAdminPanel()">🛡️ Admin</button>
       <button type="button" id="btnOpenSettings" class="pill" onclick="UI.openSettings()">⚙️ Akun</button>
     </div>
   </header>
@@ -257,7 +266,7 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
 
     <section class="games-grid">
       <!-- 1. DAM STRATEGI 5x5 -->
-      <div class="game-card card-dam" onclick="UI.openGameSetup('dam')">
+      <div class="game-card card-dam" data-game="dam" onclick="UI.openGameSetup('dam')">
         <div class="game-art" style="background:radial-gradient(circle at 50% 20%,#b45309 0%,#451a03 65%,#1c0a00 100%)">
           <span class="art-tag">STRATEGI 3D</span>
           <span class="art-play">MAIN ▶</span>
@@ -305,12 +314,11 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
           </svg>
         </div>
         <h3>DAM</h3>
-        <p>Papan kayu 3D modern + Bidak Raja jarak jauh, 12 warna bidak &amp; AI makin pintar tiap ronde!</p>
         <div class="game-meta"><span>👥 2 Pemain / AI</span><span id="rkCardDam" class="rank-badge rk-Bronze">Bronze</span></div>
       </div>
 
       <!-- 2. ULAR TANGGA 3D -->
-      <div class="game-card card-ular" onclick="UI.openGameSetup('ular')">
+      <div class="game-card card-ular" data-game="ular" onclick="UI.openGameSetup('ular')">
         <div class="game-art" style="background:radial-gradient(circle at 50% 20%,#059669 0%,#064e3b 65%,#022c22 100%)">
           <span class="art-tag">KLASIK 3D</span>
           <span class="art-play">MAIN ▶</span>
@@ -368,12 +376,11 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
           </svg>
         </div>
         <h3>ULAR TANGGA 3D</h3>
-        <p>Papan catur 100 petak bergambar 3D dengan animasi pion melompat, Dadu Taktik &amp; ular 3D.</p>
         <div class="game-meta"><span>👥 2–4 Pemain / AI</span><span id="rkCardUlar" class="rank-badge rk-Bronze">Bronze</span></div>
       </div>
 
       <!-- 3. LUDO KLASIK & PIZZA (2-6 ORANG) -->
-      <div class="game-card card-ludo" onclick="UI.openGameSetup('ludo')">
+      <div class="game-card card-ludo" data-game="ludo" onclick="UI.openGameSetup('ludo')">
         <div class="game-art" style="background:radial-gradient(circle at 50% 20%,#4338ca 0%,#1e1b4b 65%,#090d24 100%)">
           <span class="art-tag">KLASIK + PIZZA</span>
           <span class="art-play">MAIN ▶</span>
@@ -427,12 +434,11 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
           </svg>
         </div>
         <h3>LUDO ARENA (2–6 ORANG)</h3>
-        <p>Otomatis papan Klasik 4 Warna (2–4 orang) &amp; papan Pizza 6 Sudut (5–6 orang) dengan animasi 3D!</p>
         <div class="game-meta"><span>👥 2–6 Pemain / AI</span><span id="rkCardLudo" class="rank-badge rk-Bronze">Bronze</span></div>
       </div>
 
       <!-- 4. KARTU JENDERAL -->
-      <div class="game-card card-jenderal" onclick="UI.openGameSetup('jenderal')">
+      <div class="game-card card-jenderal" data-game="jenderal" onclick="UI.openGameSetup('jenderal')">
         <div class="game-art" style="background:radial-gradient(circle at 50% 25%,#991b1b 0%,#450a0a 62%,#160404 100%)">
           <span class="art-tag">FULL RULE 3D</span>
           <span class="art-play">MAIN ▶</span>
@@ -484,12 +490,11 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
           </svg>
         </div>
         <h3>KARTU JENDERAL</h3>
-        <p>Aturan lengkap Tris, Tris Gandeng, Tangga, Truf 2, Joker Merah/Hitam &amp; Peringkat 1–4!</p>
         <div class="game-meta"><span>👥 2–4 Pemain / AI</span><span id="rkCardJenderal" class="rank-badge rk-Bronze">Bronze</span></div>
       </div>
 
       <!-- 5. UNO 3D HD -->
-      <div class="game-card card-uno" onclick="UI.openGameSetup('uno')">
+      <div class="game-card card-uno" data-game="uno" onclick="UI.openGameSetup('uno')">
         <div class="game-art" style="background:radial-gradient(circle at 50% 22%,#dc2626 0%,#7f1d1d 48%,#0f172a 100%)">
           <span class="art-tag">HD 3D ARENA</span>
           <span class="art-play">MAIN ▶</span>
@@ -543,12 +548,11 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
           </svg>
         </div>
         <h3>UNO 3D</h3>
-        <p>Kartu UNO HD 3D lengkap Skip, Reverse, +2, Wild +4, tombol UNO! + Chat &amp; Voice Room!</p>
         <div class="game-meta"><span>👥 2–4 Pemain / AI</span><span id="rkCardUno" class="rank-badge rk-Bronze">Bronze</span></div>
       </div>
 
       <!-- 6. CATUR 3D -->
-      <div class="game-card card-catur" onclick="UI.openGameSetup('catur')">
+      <div class="game-card card-catur" data-game="catur" onclick="UI.openGameSetup('catur')">
         <div class="game-art" style="background:radial-gradient(circle at 50% 20%,#1e3a8a 0%,#0f172a 62%,#020617 100%)">
           <span class="art-tag">GRANDMASTER 3D</span>
           <span class="art-play">MAIN ▶</span>
@@ -596,7 +600,6 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
           </svg>
         </div>
         <h3>CATUR 3D</h3>
-        <p>Papan &amp; bidak Staunton 3D modern, Rokade, En Passant, Promosi + AI Grandmaster &amp; Room Online!</p>
         <div class="game-meta"><span>👥 2 Pemain / AI</span><span id="rkCardCatur" class="rank-badge rk-Bronze">Bronze</span></div>
       </div>
     </section>
@@ -713,6 +716,18 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
       <div><strong>Lokasi GPS (Radar 2 KM)</strong><div id="setGpsInfo" class="small-muted">Belum aktif</div></div>
       <button class="btn3d purple sm" onclick="Net.requestGPS()">📍 Aktifkan</button>
     </div>
+    <!-- QP_ADMIN_SET_START -->
+    <div id="adminSettingsBox" class="list-row" style="flex-direction:column;align-items:stretch;gap:8px;border-color:rgba(251,191,36,.45);background:rgba(30,27,9,.35)">
+      <div class="flex-between">
+        <div><strong style="color:#fde047">🛡️ Akses Admin</strong><div id="adminStatusDesc" class="small-muted">Kelola game yang tampil untuk setiap user.</div></div>
+      </div>
+      <div id="adminLoginRow" style="display:flex;gap:6px">
+        <input id="inpAdminPass" class="inp" type="password" style="margin:0" placeholder="Masukkan Password Admin...">
+        <button type="button" class="btn3d gold sm" onclick="App.adminLogin()">🔐 Masuk</button>
+      </div>
+      <button type="button" id="btnSettingsOpenAdmin" class="btn3d gold sm" style="display:none;width:100%" onclick="UI.closeModal('modalSettings');UI.openAdminPanel()">🛡️ Buka Panel Kontrol Game Admin</button>
+    </div>
+    <!-- QP_ADMIN_SET_END -->
   </div>
 </div>
 
@@ -821,6 +836,22 @@ body.force-landscape .side-panel{width:260px;max-width:280px;max-height:100%;ove
     <div id="lbRows"><p class="small-muted">Memuat papan peringkat...</p></div>
   </div>
 </div>
+<!-- QP_ADMIN_MODAL_START -->
+<div class="modal-bg" id="modalAdmin">
+  <div class="modal-card" style="max-width:520px">
+    <div class="flex-between">
+      <h2 style="color:#fde047">🛡️ Panel Admin — Kontrol Game</h2>
+      <button type="button" class="btn3d dark sm" onclick="UI.closeModal('modalAdmin')">✕</button>
+    </div>
+    <p class="small-muted" style="margin-top:-6px">Pilih user lalu klik game untuk menyembunyikan/memunculkan. User baru otomatis hanya melihat <b>Catur &amp; Ludo</b>.</p>
+    <div style="display:flex;gap:6px;margin-bottom:10px">
+      <input id="inpAdminSearch" class="inp" style="margin:0" placeholder="Cari nickname user..." oninput="UI.renderAdminUsers()">
+      <button type="button" class="btn3d primary sm" onclick="UI.loadAdminUsers()">🔄 Muat</button>
+    </div>
+    <div id="adminUserList"><p class="small-muted">Memuat daftar pemain...</p></div>
+  </div>
+</div>
+<!-- QP_ADMIN_MODAL_END -->
 <div id="toastBox"></div>
 <audio id="remoteAudio" autoplay playsinline></audio>
 <script>
@@ -1573,9 +1604,8 @@ setNetQuality(q) {
     const label = q === 'good' ? '🟢 Sinkron' : (q === 'slow' ? '🟡 Lambat' : '🔴 Reconnect');
     const shortLbl = q === 'good' ? '🟢' : (q === 'slow' ? '🟡' : '🔴');
     const b1 = document.getElementById('btnRoomSync');
-    const b2 = document.getElementById('ludoBtnSync');
     if (b1 && State.roomCode) b1.textContent = label;
-    if (b2 && State.roomCode) b2.textContent = shortLbl;
+    ['ludoBtnSync','ularBtnSync','damBtnSync','unoBtnSync','jendBtnSync','chBtnSync'].forEach(id => { const el = document.getElementById(id); if (el && State.roomCode) el.textContent = shortLbl; });
   },
 
   ackActions(ackList) {
@@ -1736,6 +1766,16 @@ setNetQuality(q) {
               }
               if (State.roomCode && Array.isArray(res.voiceSignals) && res.voiceSignals.length) {
                 res.voiceSignals.forEach(vs => this.handleVoiceSignal(vs));
+              }
+              if (Array.isArray(res.allowedGames) && State.user) {
+                const prevG = JSON.stringify(State.user.allowedGames || []);
+                const nextG = JSON.stringify(res.allowedGames);
+                if (prevG !== nextG || (res.role && res.role !== State.user.role)) {
+                  State.user.allowedGames = res.allowedGames;
+                  if (res.role) State.user.role = res.role;
+                  localStorage.setItem('qp_user', JSON.stringify(State.user));
+                  UI.applyAllowedGames();
+                }
               }
               if (Array.isArray(res.dmAlerts) && res.dmAlerts.length) {
                 this.handleIncomingDmAlerts(res.dmAlerts);
@@ -2414,7 +2454,7 @@ const App = {
       } else if (res.offline) {
         State.user = {
           userId: 'LOCAL-' + Date.now().toString(36), nickname, gmail: '', lastNickChange: 0,
-          country, city, lat: 0, lng: 0, avatarColor: '#38bdf8',
+          country, city, lat: 0, lng: 0, avatarColor: '#38bdf8', role: 'USER', allowedGames: ['catur', 'ludo'],
           wins: { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 },
           losses: { dam: 0, ular: 0, ludo: 0, jenderal: 0, uno: 0, catur: 0, total: 0 }
         };
@@ -2535,7 +2575,7 @@ startGame(game, opts = {}) {
     this.lastOpts = opts;
     document.getElementById('arenaTitle').textContent = mod.title || game.toUpperCase();
     document.getElementById('arenaRoundBadge').textContent = `Ronde ${State.roundNumber}`;
-    document.body.classList.toggle('chess-fullscreen', game === 'catur' || game === 'ludo');
+    document.body.classList.toggle('chess-fullscreen', true);
     UI.showScreen('screenGame');
     mod.init(opts);
     if (opts.online && State.isHost) {
@@ -2671,14 +2711,143 @@ window.addEventListener('error', (e) => {
   try { UI.toast('⚠️ Error: ' + e.message); } catch (_) {}
 });
   window.addEventListener('resize', () => App.resizeActiveCanvas());
+/* QP_ADMIN_JS_START */
+(() => {
+  const ALL_G = [
+    { id: 'catur', label: '♛ Catur' },
+    { id: 'ludo', label: '🎲 Ludo' },
+    { id: 'dam', label: '♟️ Dam' },
+    { id: 'ular', label: '🐍 Ular' },
+    { id: 'jenderal', label: '🃏 Jenderal' },
+    { id: 'uno', label: '🎴 UNO' }
+  ];
+  UI.isAdmin = () => Boolean(State.user && State.user.role === 'ADMIN');
+  UI.isGameAllowed = (g) => {
+    if (!State.user || State.user.role === 'ADMIN') return true;
+    const list = State.user.allowedGames;
+    if (!Array.isArray(list)) return true;
+    return list.includes(g);
+  };
+  UI.applyAllowedGames = () => {
+    const isAdm = UI.isAdmin();
+    const bTop = document.getElementById('btnOpenAdmin');
+    if (bTop) bTop.style.display = isAdm ? 'inline-flex' : 'none';
+    const bSet = document.getElementById('btnSettingsOpenAdmin');
+    const lRow = document.getElementById('adminLoginRow');
+    const desc = document.getElementById('adminStatusDesc');
+    if (bSet) bSet.style.display = isAdm ? 'inline-flex' : 'none';
+    if (lRow) lRow.style.display = isAdm ? 'none' : 'flex';
+    if (desc) desc.textContent = isAdm ? '✅ Mode Admin Aktif — kamu bisa mengatur game semua user.' : 'Masukkan Password Admin untuk mengelola game per user.';
+    document.querySelectorAll('.game-card[data-game]').forEach(card => {
+      const g = card.getAttribute('data-game');
+      card.style.display = UI.isGameAllowed(g) ? 'flex' : 'none';
+    });
+  };
+  const _origRenderProfile = UI.renderProfile.bind(UI);
+  UI.renderProfile = function () { _origRenderProfile(); this.applyAllowedGames(); };
+  const _origOpenSettings = UI.openSettings.bind(UI);
+  UI.openSettings = function () { _origOpenSettings(); this.applyAllowedGames(); };
+  const _origOpenSetup = UI.openGameSetup.bind(UI);
+  UI.openGameSetup = function (game) {
+    if (!this.isGameAllowed(game)) { SFX.err(); return this.toast('🔒 Game ini belum dibuka oleh Admin.'); }
+    _origOpenSetup(game);
+  };
+  UI._adminUsers = [];
+  UI.openAdminPanel = () => {
+    if (!UI.isAdmin()) return UI.toast('⛔ Khusus akun Admin!');
+    UI.openModal('modalAdmin');
+    UI.loadAdminUsers();
+  };
+  UI.loadAdminUsers = async () => {
+    const box = document.getElementById('adminUserList');
+    if (box) box.innerHTML = '<p class="small-muted">⏳ Memuat daftar user...</p>';
+    const res = await API.call('adminListUsers', { adminUserId: State.user?.userId || '', adminPassword: localStorage.getItem('qp_admin_pw') || '' });
+    if (!res.ok) {
+      if (box) box.innerHTML = `<p class="small-muted" style="color:#fda4af">⛔ ${res.error || 'Gagal memuat user.'}</p>`;
+      return;
+    }
+    UI._adminUsers = (res.users || []).map(u => ({ ...u, _draft: Array.isArray(u.allowedGames) ? u.allowedGames.slice() : ALL_G.map(x => x.id) }));
+    UI.renderAdminUsers();
+  };
+  UI.renderAdminUsers = () => {
+    const box = document.getElementById('adminUserList'); if (!box) return;
+    const q = (document.getElementById('inpAdminSearch')?.value || '').trim().toLowerCase();
+    const list = UI._adminUsers.filter(u => !q || String(u.nickname || '').toLowerCase().includes(q) || String(u.userId || '').toLowerCase().includes(q));
+    if (!list.length) { box.innerHTML = '<p class="small-muted">Tidak ada user cocok.</p>'; return; }
+    box.innerHTML = list.map(u => {
+      const uid = u.userId;
+      const isAdm = u.role === 'ADMIN';
+      const chips = ALL_G.map(g => {
+        const on = isAdm || u._draft.includes(g.id);
+        return `<button type="button" class="adm-g-btn ${on ? 'on' : ''}" ${isAdm ? 'disabled' : ''} onclick="App.adminToggleGame('${uid}','${g.id}')">${g.label}</button>`;
+      }).join('');
+      return `<div class="adm-u-card">
+        <div class="flex-between">
+          <div><strong>${u.nickname}</strong> ${isAdm ? '<span class="rank-badge rk-Gold">ADMIN</span>' : ''}
+          <div class="small-muted">${u.city || 'Indonesia'} • ${u.gmail || 'Tanpa Gmail'}</div></div>
+          <span class="small-muted">${isAdm ? 'Semua Aktif' : u._draft.length + '/6 Game'}</span>
+        </div>
+        <div class="adm-g-grid">${chips}</div>
+        ${isAdm ? '' : `<div style="display:flex;gap:6px">
+          <button type="button" class="btn3d dark sm" style="flex:1" onclick="App.adminPreset('${uid}','default')">Catur+Ludo</button>
+          <button type="button" class="btn3d primary sm" style="flex:1" onclick="App.adminPreset('${uid}','all')">Buka Semua</button>
+          <button type="button" class="btn3d emerald sm" style="flex:1.2" onclick="App.adminSaveGames('${uid}')">💾 Simpan</button>
+        </div>`}
+      </div>`;
+    }).join('');
+  };
+  App.adminLogin = async () => {
+    const pw = (document.getElementById('inpAdminPass')?.value || '').trim();
+    if (!pw) return UI.toast('Masukkan Password Admin!');
+    UI.toast('⏳ Memverifikasi Admin...');
+    const res = await API.call('adminLogin', { userId: State.user?.userId || '', password: pw });
+    if (!res.ok) { SFX.err(); return UI.toast('⛔ ' + (res.error || 'Password Admin salah!')); }
+    localStorage.setItem('qp_admin_pw', pw);
+    if (res.user) {
+      State.user = { ...State.user, ...res.user, role: 'ADMIN', allowedGames: ALL_G.map(x => x.id) };
+      localStorage.setItem('qp_user', JSON.stringify(State.user));
+    }
+    const inp = document.getElementById('inpAdminPass'); if (inp) inp.value = '';
+    UI.renderProfile();
+    UI.closeModal('modalSettings');
+    UI.toast('✅ Berhasil masuk sebagai ADMIN!');
+    SFX.win();
+    UI.openAdminPanel();
+  };
+  App.adminToggleGame = (uid, gId) => {
+    const u = UI._adminUsers.find(x => x.userId === uid); if (!u) return;
+    const i = u._draft.indexOf(gId);
+    if (i >= 0) u._draft.splice(i, 1); else u._draft.push(gId);
+    SFX.click(); UI.renderAdminUsers();
+  };
+  App.adminPreset = (uid, mode) => {
+    const u = UI._adminUsers.find(x => x.userId === uid); if (!u) return;
+    u._draft = mode === 'all' ? ALL_G.map(x => x.id) : ['catur', 'ludo'];
+    SFX.click(); UI.renderAdminUsers();
+  };
+  App.adminSaveGames = async (uid) => {
+    const u = UI._adminUsers.find(x => x.userId === uid); if (!u) return;
+    UI.toast('💾 Menyimpan akses game ' + u.nickname + '...');
+    const res = await API.call('adminSetUserGames', {
+      adminUserId: State.user?.userId || '',
+      adminPassword: localStorage.getItem('qp_admin_pw') || '',
+      targetUserId: uid,
+      allowedGames: u._draft
+    });
+    if (!res.ok) { SFX.err(); return UI.toast('⛔ ' + (res.error || 'Gagal menyimpan.')); }
+    u.allowedGames = u._draft.slice();
+    SFX.win(); UI.toast('✅ Akses game ' + u.nickname + ' diperbarui!');
+  };
+})();
+/* QP_ADMIN_JS_END */
 document.addEventListener('DOMContentLoaded', () => App.init());
 </script>
 <!-- MODUL GAME QUADPLAY -->
-<script src="./modules/dam.js?v=4"></script>
-<script src="./modules/ular.js?v=5"></script>
+<script src="./modules/dam.js?v=6"></script>
+<script src="./modules/ular.js?v=7"></script>
 <script src="./modules/ludo.js?v=6"></script>
-<script src="./modules/jenderal.js?v=3"></script>
-<script src="./modules/uno.js?v=2"></script>
+<script src="./modules/jenderal.js?v=5"></script>
+<script src="./modules/uno.js?v=4"></script>
   <script src="./modules/catur.js?v=4"></script>
 </body>
 </html>

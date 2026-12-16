@@ -1039,5 +1039,482 @@ const DamGame = {
   }
 };
 
+/* QP_UPGRADE_V2_START */
+Object.assign(DamGame, {
+  turnSeq: 1, _waitingNet: false, _netUnlockTimer: null, _ro: null, _onFsChange: null, _onOrient: null, _lastBoardPx: 0, _boardCacheKey: '',
+
+  destroy() {
+    clearTimeout(this._aiTimer); clearTimeout(this._netUnlockTimer); cancelAnimationFrame(this._raf);
+    if (this._ro) { this._ro.disconnect(); this._ro = null; }
+    if (this._onFsChange) { document.removeEventListener('fullscreenchange', this._onFsChange); this._onFsChange = null; }
+    if (this._onOrient) { window.removeEventListener('orientationchange', this._onOrient); this._onOrient = null; }
+    this._anim = null; this._fx = []; this._waitingNet = false; this._sessionColorsReady = false;
+  },
+
+  injectStyles() {
+    const old = document.getElementById('dam3dStyle'); if (old) old.remove();
+    const st = document.createElement('style'); st.id = 'dam3dStyle';
+    st.textContent = `
+      .dam-fs-grid{width:100%;height:100%;display:grid;overflow:hidden;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"topbar" "opp" "board" "me"}
+      .dam-topbar{grid-area:topbar;display:flex;align-items:center;justify-content:space-between;gap:5px;padding:5px 8px;background:rgba(8,14,34,.92);border-bottom:1px solid rgba(251,191,36,.25);z-index:10}
+      .dam-tb-l,.dam-tb-r{display:flex;align-items:center;gap:4px;flex-shrink:0}
+      .dam-tb-turn{flex:1;min-width:0;text-align:center;font-size:.74rem;font-weight:800;color:#fde047;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      .dam-rnd{font-size:.66rem;font-weight:800;padding:3px 7px;border-radius:999px;background:rgba(120,53,15,.65);border:1px solid rgba(251,191,36,.45);color:#fde68a}
+      .dam-pbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 10px;background:rgba(18,14,28,.86);border-bottom:1px solid rgba(251,191,36,.16);font-size:.78rem;min-height:34px}
+      .dam-pbar.top{grid-area:opp}
+      .dam-pbar.bot{grid-area:me;border-bottom:none;border-top:1px solid rgba(251,191,36,.18);padding-right:104px;min-height:46px}
+      .dam-pbar.bot.in-room{padding-right:196px}
+      .dam-pbar.active{background:rgba(45,28,16,.95);box-shadow:inset 3px 0 0 #fbbf24}
+      .dam-stage{grid-area:board;position:relative;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;display:flex;align-items:center;justify-content:center}
+      canvas#damCanvas{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:block;border-radius:14px;touch-action:none;box-shadow:0 22px 52px rgba(0,0,0,.88)}
+      .dam-ctrl{display:none;position:fixed;top:46px;right:8px;z-index:95;width:min(272px,90vw);flex-direction:column;gap:10px;padding:12px;border-radius:16px;background:rgba(12,18,38,.97);border:1.5px solid rgba(251,191,36,.48);box-shadow:0 18px 46px rgba(0,0,0,.85);backdrop-filter:blur(10px)}
+      .dam-ctrl.open{display:flex}
+      .dam-chain-float{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);z-index:30}
+      @media (orientation:landscape) and (min-width:560px){
+        .dam-fs-grid{grid-template-columns:minmax(0,1fr) clamp(216px,24vw,270px);grid-template-rows:auto auto minmax(0,1fr) auto;grid-template-areas:"board topbar" "board opp" "board ctrl" "board me"}
+        .dam-stage{padding:4px}
+        .dam-topbar{border-left:1px solid var(--border);padding:8px;flex-wrap:wrap}
+        .dam-tb-turn,.dam-menu-btn{display:none!important}
+        .dam-pbar.top{border-left:1px solid var(--border);padding:8px 10px}
+        .dam-ctrl{display:flex!important;position:static;grid-area:ctrl;width:100%;height:100%;border-radius:0;border:none;border-left:1px solid var(--border);box-shadow:none;background:rgba(9,15,36,.84);overflow-y:auto;padding:10px}
+        .dam-ctrl-head{display:none!important}
+        .dam-pbar.bot{border-left:1px solid var(--border);padding:8px 10px 54px!important}
+      }
+    `;
+    document.head.appendChild(st);
+  },
+
+  fitBoard() {
+    const st = document.getElementById('damBoardStage'), cv = document.getElementById('damCanvas');
+    if (!st || !cv) return;
+    const w = st.clientWidth, h = st.clientHeight;
+    if (w <= 0 || h <= 0) return;
+    const isLand = window.innerWidth > window.innerHeight && window.innerWidth >= 560;
+    const sz = Math.max(180, Math.floor(Math.min(w, h) - (isLand ? 8 : 4)));
+    if (this._lastBoardPx === sz) return;
+    this._lastBoardPx = sz; cv.style.width = sz + 'px'; cv.style.height = sz + 'px';
+  },
+
+  toggleMenu(force) {
+    const el = document.getElementById('damCtrlArea'); if (!el) return;
+    el.classList.toggle('open', typeof force === 'boolean' ? force : !el.classList.contains('open'));
+    SFX.click();
+  },
+
+  toggleFullscreen() {
+    SFX.click();
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => UI.toast('Gunakan layar penuh browser.'));
+    else document.exitFullscreen?.().catch(() => {});
+  },
+
+  setWaitNetLock(ms = 4500) {
+    this._waitingNet = true; this.updateHud();
+    clearTimeout(this._netUnlockTimer);
+    this._netUnlockTimer = setTimeout(() => {
+      if (this._waitingNet) { this._waitingNet = false; this.updateHud(); if (State.roomCode) Net.forceResync(true); }
+    }, ms);
+  },
+
+  init(opts = {}) {
+    clearTimeout(this._aiTimer); clearTimeout(this._netUnlockTimer); cancelAnimationFrame(this._raf);
+    if (this._ro) { this._ro.disconnect(); this._ro = null; }
+    this.injectStyles();
+    this.online = !!opts.online; this._lastBoardPx = 0; this._boardCache = null; this._boardCacheKey = '';
+    this.selected = null; this.validMoves = []; this.chainPiece = null; this.over = false; this._waitingNet = false;
+    this.turnSeq = 1; this._anim = null; this._fx = []; this._lastMove = null; this._lastMoveId = 0;
+
+    if (State.roundNumber === 1 || !this._sessionColorsReady) {
+      const savedCol = localStorage.getItem('qp_dam_color');
+      const validSaved = this.COLORS.some(c => c.id === savedCol) ? savedCol : 'blue';
+      const p1Col = (!this.online || State.isHost) ? validSaved : 'blue';
+      this.colors = { 1: p1Col, '-1': p1Col === 'red' ? 'emerald' : 'red' };
+      this._sessionColorsReady = true;
+    }
+    if (this.colors[1] === this.colors['-1']) this.colors['-1'] = this.pickDistinctColor(this.colors[1]);
+    this.turn = State.roundNumber > 1 ? (State.lastWinnerIdx === 1 ? -1 : 1) : 1;
+
+    this.board = Array.from({ length: 5 }, () => Array(5).fill(0));
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      if (r < 2 || (r === 2 && c < 2)) this.board[r][c] = -1;
+      else if (r > 2 || (r === 2 && c > 2)) this.board[r][c] = 1;
+    }
+    this.board[2][2] = 0;
+
+    const myS = this.mySide(), oppS = -myS;
+    document.getElementById('gameWorkspace').innerHTML = `
+      <div class="dam-fs-grid">
+        <div class="dam-topbar">
+          <div class="dam-tb-l">
+            <button type="button" class="btn3d dark sm" style="padding:5px 9px;font-size:.72rem" onclick="App.exitToLobby()">⬅ Lobby</button>
+            <span id="damRndBadge" class="dam-rnd">Ronde ${State.roundNumber}</span>
+          </div>
+          <div id="damTopTurn" class="dam-tb-turn">Giliran...</div>
+          <div class="dam-tb-r">
+            <button type="button" id="damBtnSync" class="btn3d dark sm" style="display:none;padding:5px 7px;font-size:.7rem" onclick="Net.forceResync()">🟢</button>
+            <button type="button" id="damBtnInv" class="btn3d emerald sm" style="display:none;padding:5px 7px;font-size:.7rem" onclick="UI.openOnlineHub()">🤝</button>
+            <button type="button" id="damBtnShr" class="btn3d purple sm" style="display:none;padding:5px 7px;font-size:.7rem" onclick="Net.copyRoomCode()">📋</button>
+            <button type="button" class="btn3d primary sm dam-menu-btn" style="padding:5px 9px;font-size:.72rem" onclick="DamGame.toggleMenu()">🎨</button>
+          </div>
+        </div>
+        <div id="damOppBar" class="dam-pbar top">
+          <strong><span id="damOppDot">●</span> <span id="damOppLbl">${this.playerName(oppS)}</span></strong>
+          <strong style="color:#fde047"><span id="damOppCnt">12</span> Bidak</strong>
+        </div>
+        <div class="dam-stage" id="damBoardStage">
+          <canvas id="damCanvas" width="900" height="900"></canvas>
+          <div class="dam-chain-float">
+            <button id="damStopChainBtn" class="btn3d gold sm" style="display:none" onclick="DamGame.requestFinishChain()">✅ Cukup Makan 1 • Selesai</button>
+          </div>
+        </div>
+        <div id="damCtrlArea" class="dam-ctrl">
+          <div class="flex-between dam-ctrl-head"><strong style="color:#fde047;font-size:.82rem">🎨 Pengaturan Dam 3D</strong><button type="button" class="btn3d dark sm" style="padding:3px 8px" onclick="DamGame.toggleMenu(false)">✕</button></div>
+          <div id="damInfoBox" class="small-muted" style="background:rgba(15,23,42,.8);padding:7px 9px;border-radius:10px;border:1px solid var(--border);line-height:1.35">
+            ${!this.online ? `🤖 AI Ronde ${State.roundNumber}: <b style="color:#fbbf24">${this.aiTierLabel()}</b><br>` : ''}Makan 1 wajib maju/samping • Rantai ke-2+ opsional &amp; bisa mundur • Base lawan = <b>RAJA 👑</b>
+          </div>
+          <div><div class="small-muted" style="font-weight:800;margin-bottom:5px">🎨 Warna Bidakmu:</div><div id="damColorSwatches" class="dam-swatches"></div></div>
+          <button type="button" id="damFsBtn" class="btn3d purple sm" onclick="DamGame.toggleFullscreen()">⛶ Layar Penuh</button>
+        </div>
+        <div id="damMeBar" class="dam-pbar bot">
+          <strong><span id="damMeDot">●</span> <span id="damMeLbl">${this.playerName(myS)}</span></strong>
+          <strong style="color:#fde047"><span id="damMeCnt">12</span> Bidak</strong>
+        </div>
+      </div>`;
+
+    document.getElementById('damCanvas').addEventListener('pointerdown', e => {
+      const ctrl = document.getElementById('damCtrlArea'); if (ctrl && ctrl.classList.contains('open')) ctrl.classList.remove('open');
+      this.onClick(e);
+    });
+    this._onFsChange = () => { const b = document.getElementById('damFsBtn'); if (b) b.textContent = document.fullscreenElement ? '🗗 Normal' : '⛶ Layar Penuh'; this._lastBoardPx = 0; setTimeout(() => this.fitBoard(), 60); };
+    document.addEventListener('fullscreenchange', this._onFsChange);
+    this._onOrient = () => { this._lastBoardPx = 0; setTimeout(() => this.fitBoard(), 120); };
+    window.addEventListener('orientationchange', this._onOrient);
+    const stEl = document.getElementById('damBoardStage');
+    if (window.ResizeObserver && stEl) { this._ro = new ResizeObserver(() => this.fitBoard()); this._ro.observe(stEl); }
+
+    this.buildBoardCache(900);
+    this.renderColorPicker();
+    this.fitBoard(); requestAnimationFrame(() => this.fitBoard());
+    this.draw(); this.updateHud();
+
+    if (this.online && !State.isHost) {
+      const sg = localStorage.getItem('qp_dam_color');
+      if (sg && this.COLORS.some(c => c.id === sg) && sg !== this.colors[1] && sg !== this.colors['-1']) {
+        Net.broadcast({ type: 'ACTION', payload: { act: 'SET_COLOR', side: -1, colorId: sg } });
+      }
+    }
+    if (State.roundNumber > 1) UI.toast(`🏆 Ronde ${State.roundNumber}: ${this.playerName(this.turn)} mulai duluan!`);
+    if (!this.online && this.turn === -1) this._aiTimer = setTimeout(() => { if (!this.over) this.aiMove(); }, 700);
+  },
+
+  boardPoint(r, c, W) {
+    const slabH = Math.round(W * 0.024), faceH = W - slabH;
+    const padX = Math.round(W * 0.135), padY = Math.round(faceH * 0.135);
+    const stepX = (W - padX * 2) / 4, stepY = (faceH - padY * 2) / 4;
+    const flip = this.online && State.seatIndex === 1;
+    return [padX + (flip ? 4 - c : c) * stepX, padY + (flip ? 4 - r : r) * stepY];
+  },
+
+  onClick(e) {
+    if (this.over || this._waitingNet) return;
+    if (!this.online && this.turn === -1) return;
+    if (this.online && State.roomPlayers.length < 2) return UI.toast('⏳ Menunggu teman masuk Room...');
+    if (this.online && this.turn !== this.mySide()) return UI.toast('Tunggu giliranmu!');
+    const cv = document.getElementById('damCanvas'), rect = cv.getBoundingClientRect(), W = cv.width;
+    const x = (e.clientX - rect.left) * (W / rect.width), y = (e.clientY - rect.top) * (W / rect.height);
+    let bestR = -1, bestC = -1, bestD = W * 0.085;
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const [px, py] = this.boardPoint(r, c, W);
+      const d = Math.hypot(x - px, y - py);
+      if (d < bestD) { bestD = d; bestR = r; bestC = c; }
+    }
+    if (bestR < 0) return;
+    const r = bestR, c = bestC;
+    const chosen = this.validMoves.find(m => m.tr === r && m.tc === c);
+    if (chosen) {
+      if (this.online && !State.isHost) {
+        this.selected = null; this.validMoves = []; this.setWaitNetLock(4500); this.draw();
+        Net.broadcast({ type: 'ACTION', payload: { ...chosen, seat: State.seatIndex, turnSeq: this.turnSeq } });
+        return;
+      }
+      this.execMove(chosen); return;
+    }
+    if (this.chainPiece) {
+      if (r === this.chainPiece[0] && c === this.chainPiece[1]) this.requestFinishChain();
+      return;
+    }
+    if (this.board[r][c] * this.turn > 0) {
+      this.selected = [r, c]; this.validMoves = this.getMovesFor(this.board, r, c, false, false);
+      SFX.click(); this.draw();
+    }
+  },
+
+  requestFinishChain() {
+    if (!this.chainPiece || this.over || this._waitingNet) return;
+    if (this.online && !State.isHost) {
+      this.chainPiece = null; this.selected = null; this.validMoves = [];
+      const b = document.getElementById('damStopChainBtn'); if (b) b.style.display = 'none';
+      this.setWaitNetLock(4500); SFX.click(); this.draw();
+      Net.broadcast({ type: 'ACTION', payload: { act: 'FINISH_CHAIN', seat: State.seatIndex, turnSeq: this.turnSeq } });
+      return;
+    }
+    SFX.click(); this.finishChain();
+  },
+
+  handleRemoteAction(p) {
+    if (!p) return;
+    if (p.act === 'SET_COLOR') {
+      const side = p.side === -1 ? -1 : 1;
+      if (this.COLORS.some(c => c.id === p.colorId) && this.colors[-side] !== p.colorId) {
+        this.colors[side] = p.colorId; this.renderColorPicker(); this.draw(); this.updateHud(); this.syncIfHost();
+      }
+      return;
+    }
+    if (typeof p.turnSeq === 'number' && p.turnSeq !== this.turnSeq) return;
+    if (p.act === 'FINISH_CHAIN') { if (this.turn === -1 && this.chainPiece) this.finishChain(); return; }
+    if (typeof p.fr === 'number' && this.turn === -1 && !this.over) this.execMove(p);
+  },
+
+  _origExecMoveDam: DamGame.execMove,
+  execMove(m) { this.turnSeq = (this.turnSeq || 1) + 1; return this._origExecMoveDam.call(this, m); },
+
+  finishChain() {
+    clearTimeout(this._aiTimer);
+    this.chainPiece = null; this.selected = null; this.validMoves = [];
+    const btn = document.getElementById('damStopChainBtn'); if (btn) btn.style.display = 'none';
+    this.turn = -this.turn; this.turnSeq++;
+    this.checkWin(); this.draw(); this.updateHud(); this.syncIfHost();
+    if (!this.over && !this.online && this.turn === -1) this._aiTimer = setTimeout(() => { if (!this.over) this.aiMove(); }, 420);
+  },
+
+  updateHud() {
+    let c1 = 0, c2 = 0;
+    this.board.forEach(row => row.forEach(v => { if (v > 0) c1++; else if (v < 0) c2++; }));
+    const myS = this.mySide(), oppS = -myS, inRoom = Boolean(this.online && State.roomCode);
+    const set = (id, txt) => { const e = document.getElementById(id); if (e) e.textContent = txt; };
+    set('damRndBadge', `Ronde ${State.roundNumber}`);
+    set('damMeLbl', this.playerName(myS)); set('damOppLbl', this.playerName(oppS));
+    set('damMeCnt', myS === 1 ? c1 : c2); set('damOppCnt', oppS === 1 ? c1 : c2);
+    const dMe = document.getElementById('damMeDot'), dOpp = document.getElementById('damOppDot');
+    if (dMe) dMe.style.color = this.colorObj(myS).hex;
+    if (dOpp) dOpp.style.color = this.colorObj(oppS).hex;
+    document.getElementById('damMeBar')?.classList.toggle('active', !this.over && this.turn === myS);
+    document.getElementById('damMeBar')?.classList.toggle('in-room', inRoom);
+    document.getElementById('damOppBar')?.classList.toggle('active', !this.over && this.turn === oppS);
+    const bS = document.getElementById('damBtnSync'), bI = document.getElementById('damBtnInv'), bSh = document.getElementById('damBtnShr');
+    if (bS) { bS.style.display = inRoom ? 'inline-flex' : 'none'; const q = window.Net?.netQuality || 'good'; bS.textContent = q === 'good' ? '🟢' : (q === 'slow' ? '🟡' : '🔴'); }
+    if (bI) bI.style.display = (inRoom && State.isHost) ? 'inline-flex' : 'none';
+    if (bSh) bSh.style.display = inRoom ? 'inline-flex' : 'none';
+    const ac = this.colorObj(this.turn);
+    const th = `<span style="color:${ac.hex}">●</span> ${this._waitingNet ? '⏳ Mengirim...' : 'Giliran ' + this.playerName(this.turn)}`;
+    const t1 = document.getElementById('damTopTurn'), t2 = document.getElementById('arenaTurnInfo');
+    if (t1) t1.innerHTML = th; if (t2) t2.innerHTML = th;
+  },
+
+  buildBoardCache(W) {
+    const key = String(W); if (this._boardCache && this._boardCacheKey === key) return;
+    const off = document.createElement('canvas'); off.width = W; off.height = W;
+    const ctx = off.getContext('2d');
+    const slabH = Math.round(W * 0.024), faceH = W - slabH;
+    const padX = Math.round(W * 0.135), padY = Math.round(faceH * 0.135);
+    const stepX = (W - padX * 2) / 4, stepY = (faceH - padY * 2) / 4;
+    const pt = (r, c) => [padX + c * stepX, padY + r * stepY];
+
+    // Ketebalan Kayu 3D bawah
+    this.rRect(ctx, 0, faceH - 26, W, slabH + 26, 22);
+    const slG = ctx.createLinearGradient(0, faceH - 4, 0, W);
+    slG.addColorStop(0, '#2a1004'); slG.addColorStop(1, '#100501');
+    ctx.fillStyle = slG; ctx.fill();
+
+    // Bingkai Luar Mahoni 3D
+    this.rRect(ctx, 0, 0, W, faceH, 22);
+    const obg = ctx.createLinearGradient(0, 0, W, faceH);
+    obg.addColorStop(0, '#6c3412'); obg.addColorStop(0.5, '#3b1806'); obg.addColorStop(1, '#190801');
+    ctx.fillStyle = obg; ctx.fill();
+
+    const gG = ctx.createLinearGradient(0, 0, W, faceH);
+    gG.addColorStop(0, '#fef08a'); gG.addColorStop(0.3, '#d97706'); gG.addColorStop(0.6, '#fde047'); gG.addColorStop(1, '#fef08a');
+    ctx.strokeStyle = gG; ctx.lineWidth = 7;
+    this.rRect(ctx, 14, 14, W - 28, faceH - 28, 18); ctx.stroke();
+
+    // Permukaan papan dalam jati + serat kayu + cahaya hangat
+    const inM = 36;
+    this.rRect(ctx, inM, inM, W - inM * 2, faceH - inM * 2, 16);
+    const bG = ctx.createRadialGradient(W * 0.45, faceH * 0.4, 30, W * 0.5, faceH * 0.5, W * 0.56);
+    bG.addColorStop(0, '#8d461c'); bG.addColorStop(0.55, '#52240b'); bG.addColorStop(1, '#260e03');
+    ctx.fillStyle = bG; ctx.fill();
+
+    ctx.save(); this.rRect(ctx, inM, inM, W - inM * 2, faceH - inM * 2, 16); ctx.clip();
+    for (let y = inM; y < faceH - inM; y += 7) {
+      ctx.strokeStyle = y % 14 === 0 ? 'rgba(255,224,170,0.045)' : 'rgba(0,0,0,0.07)';
+      ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(inM, y);
+      ctx.bezierCurveTo(W * 0.33, y + Math.sin(y * 0.04) * 5, W * 0.66, y - Math.cos(y * 0.03) * 5, W - inM, y); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,0.58)'; ctx.lineWidth = 12;
+    this.rRect(ctx, inM, inM, W - inM * 2, faceH - inM * 2, 16); ctx.stroke();
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(253,224,71,0.58)'; ctx.lineWidth = 2.4;
+    this.rRect(ctx, inM, inM, W - inM * 2, faceH - inM * 2, 16); ctx.stroke();
+
+    // Jalur ukiran & inlay emas
+    ctx.lineCap = 'round';
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const [x1, y1] = pt(r, c);
+      for (const [dr, dc] of [[0,1],[1,0],[1,1],[1,-1]]) {
+        if (!this.canEdge(r, c, dr, dc)) continue;
+        const [x2, y2] = pt(r + dr, c + dc);
+        ctx.strokeStyle = 'rgba(15,6,1,0.78)'; ctx.lineWidth = 13; ctx.beginPath(); ctx.moveTo(x1, y1 + 3); ctx.lineTo(x2, y2 + 3); ctx.stroke();
+        ctx.strokeStyle = '#d97706'; ctx.lineWidth = 6.5; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.strokeStyle = '#fef08a'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(x1, y1 - 1); ctx.lineTo(x2, y2 - 1); ctx.stroke();
+      }
+    }
+
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const [x, y] = pt(r, c), isC = r === 2 && c === 2, oR = isC ? 24 : 17;
+      ctx.beginPath(); ctx.arc(x, y + 3, oR + 3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(10,3,0,0.72)'; ctx.fill();
+      const ng = ctx.createRadialGradient(x - 5, y - 5, 2, x, y, oR);
+      ng.addColorStop(0, '#fef9c3'); ng.addColorStop(0.55, isC ? '#f59e0b' : '#b45309'); ng.addColorStop(1, '#451a03');
+      ctx.beginPath(); ctx.arc(x, y, oR, 0, Math.PI * 2); ctx.fillStyle = ng; ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, oR * 0.56, 0, Math.PI * 2); ctx.fillStyle = isC ? '#78350f' : '#260e03'; ctx.fill();
+    }
+
+    ctx.save(); ctx.font = '800 15px "Orbitron",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(254,240,138,0.65)';
+    ctx.fillText('👑 ZONA RAJA 👑', W / 2, 58); ctx.fillText('👑 ZONA RAJA 👑', W / 2, faceH - 58);
+    ctx.restore();
+
+    this._boardCache = off; this._boardCacheKey = key;
+  },
+
+  drawPiece3D(ctx, x, y, v, isSel, lift = 0, sx = 1, sy = 1) {
+    const W = document.getElementById('damCanvas')?.width || 900;
+    const pal = v > 0 ? this.colorObj(1) : this.colorObj(-1);
+    const isKing = Math.abs(v) === 2;
+    const rad = Math.round(W * (isSel ? 0.043 : 0.04));
+    const py = y - lift - (isSel ? 7 : 0);
+
+    ctx.save();
+    if (isSel) {
+      ctx.beginPath(); ctx.arc(x, y, rad + 11, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(253,224,71,0.34)'; ctx.fill();
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3.5; ctx.stroke();
+    }
+    // Bayangan jatuh miring + kontak gelap
+    const shSc = Math.max(0.65, 1 - lift * 0.008);
+    ctx.beginPath(); ctx.ellipse(x + 7 + lift * 0.35, y + 12 + lift * 0.1, (rad + 4) * shSc, rad * 0.72 * shSc, 0.18, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.18, 0.48 - lift * 0.006)})`; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x, y + 7, rad * 1.02 * shSc, rad * 0.65 * shSc, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(0,0,0,${Math.max(0.2, 0.62 - lift * 0.01)})`; ctx.fill();
+
+    ctx.translate(x, py); ctx.scale(sx, sy);
+
+    // Dinding keping 3D bergerigi (ridged tournament edge)
+    const thick = Math.round(rad * 0.28);
+    ctx.beginPath(); ctx.arc(0, thick, rad, 0, Math.PI * 2);
+    ctx.fillStyle = pal.dark; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 1.6; ctx.stroke();
+    // Garis-garis gerigi tepi bawah
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 1.5;
+    for (let a = 0.25; a < Math.PI - 0.25; a += 0.26) {
+      const gx = Math.cos(a) * (rad - 1), gy = Math.sin(a) * (rad - 1);
+      ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx, gy + thick - 1); ctx.stroke();
+    }
+
+    // Permukaan kubah glossy 3D
+    const grad = ctx.createRadialGradient(-rad * 0.35, -rad * 0.38, 3, 0, 0, rad);
+    grad.addColorStop(0, pal.light); grad.addColorStop(0.48, pal.mid); grad.addColorStop(1, pal.dark);
+    ctx.beginPath(); ctx.arc(0, 0, rad, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+    ctx.lineWidth = isKing ? 4.5 : (isSel ? 3.5 : 2.2);
+    ctx.strokeStyle = isKing ? '#fde047' : (pal.id === 'white' ? '#334155' : 'rgba(255,255,255,0.82)');
+    ctx.stroke();
+
+    // Cincin konsentris ukiran khas bidak Dam kayu/akrilik
+    ctx.beginPath(); ctx.arc(0, 0, rad * 0.74, 0, Math.PI * 2);
+    ctx.strokeStyle = isKing ? 'rgba(254,240,138,0.82)' : 'rgba(255,255,255,0.36)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, rad * 0.52, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0,0,0,0.22)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+    ctx.beginPath(); ctx.ellipse(-rad * 0.24, -rad * 0.35, rad * 0.38, rad * 0.16, -0.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill();
+
+    if (isKing) this.drawCrown3D(ctx, 0, 1, (W / 720) * 0.96);
+    ctx.restore();
+  },
+
+  draw() {
+    this.fitBoard();
+    const cv = document.getElementById('damCanvas'); if (!cv) return;
+    const ctx = cv.getContext('2d'), W = cv.width;
+    this.buildBoardCache(W);
+    ctx.drawImage(this._boardCache, 0, 0);
+
+    if (this.selected && this.validMoves.length) {
+      const [sx, sy] = this.boardPoint(this.selected[0], this.selected[1], W);
+      for (const m of this.validMoves) {
+        const [tx, ty] = this.boardPoint(m.tr, m.tc, W);
+        ctx.save(); ctx.setLineDash([10, 8]);
+        ctx.strokeStyle = m.cap ? 'rgba(251,113,133,0.9)' : 'rgba(56,189,248,0.85)'; ctx.lineWidth = 4.5;
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx, ty); ctx.stroke(); ctx.restore();
+        ctx.beginPath(); ctx.arc(tx, ty, W * 0.04, 0, Math.PI * 2);
+        ctx.fillStyle = m.cap ? 'rgba(244,63,94,0.38)' : 'rgba(56,189,248,0.34)'; ctx.fill();
+        ctx.strokeStyle = m.cap ? '#fb7185' : '#38bdf8'; ctx.lineWidth = 4; ctx.stroke();
+      }
+    }
+
+    const now = performance.now();
+    for (const fx of this._fx) {
+      const t = Math.min(1, (now - fx.start) / fx.dur), [fxX, fxY] = this.boardPoint(fx.r, fx.c, W);
+      ctx.save(); ctx.globalAlpha = 1 - t;
+      ctx.beginPath(); ctx.arc(fxX, fxY, 20 + t * 48, 0, Math.PI * 2);
+      ctx.strokeStyle = fx.color; ctx.lineWidth = 7 * (1 - t); ctx.stroke(); ctx.restore();
+    }
+
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+      const v = this.board[r][c]; if (!v) continue;
+      if (this._anim && this._anim.tr === r && this._anim.tc === c) continue;
+      const [x, y] = this.boardPoint(r, c, W);
+      this.drawPiece3D(ctx, x, y, v, this.selected && this.selected[0] === r && this.selected[1] === c, 0);
+    }
+
+    if (this._anim) {
+      const t = Math.min(1, (now - this._anim.start) / this._anim.dur);
+      const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      const [x1, y1] = this.boardPoint(this._anim.fr, this._anim.fc, W);
+      const [x2, y2] = this.boardPoint(this._anim.tr, this._anim.tc, W);
+      const lift = Math.sin(t * Math.PI) * (this._anim.isCap ? 40 : 18);
+      const sx = t > 0.8 ? 1 + 0.14 * Math.sin(((t - 0.8) / 0.2) * Math.PI) : 0.95;
+      const sy = t > 0.8 ? 1 - 0.12 * Math.sin(((t - 0.8) / 0.2) * Math.PI) : 1.06;
+      this.drawPiece3D(ctx, x1 + (x2 - x1) * ease, y1 + (y2 - y1) * ease, this._anim.val, false, lift, sx, sy);
+    }
+  },
+
+  snapshot() {
+    return { board: this.board, turn: this.turn, turnSeq: this.turnSeq, over: this.over, colors: this.colors, chainPiece: this.chainPiece, lastMove: this._lastMove };
+  },
+
+  applySnapshot(s) {
+    if (!s) return;
+    this._waitingNet = false; clearTimeout(this._netUnlockTimer);
+    this.board = s.board; this.turn = s.turn; this.turnSeq = Number(s.turnSeq || this.turnSeq); this.over = s.over;
+    if (s.colors) this.colors = { ...this.colors, ...s.colors };
+    if (s.lastMove && s.lastMove.id && s.lastMove.id !== this._lastMoveId) {
+      this._lastMoveId = s.lastMove.id; this._lastMove = s.lastMove;
+      this.triggerMoveAnim(s.lastMove, s.lastMove.val, s.lastMove.burned || []);
+    }
+    this.chainPiece = s.chainPiece || null;
+    const btn = document.getElementById('damStopChainBtn');
+    if (this.chainPiece && this.turn === this.mySide()) {
+      this.selected = this.chainPiece;
+      this.validMoves = this.getMovesFor(this.board, this.chainPiece[0], this.chainPiece[1], true, true);
+      if (btn) btn.style.display = 'inline-flex';
+    } else {
+      this.selected = null; this.validMoves = [];
+      if (btn) btn.style.display = 'none';
+    }
+    this.renderColorPicker(); this.draw(); this.updateHud();
+  }
+});
+/* QP_UPGRADE_V2_END */
+
 window.DamGame = DamGame;
 if (window.GameModules) GameModules.register('dam', DamGame);

@@ -1031,5 +1031,267 @@ const JenderalGame = {
   }
 };
 
+/* QP_UPGRADE_V2_START */
+Object.assign(JenderalGame, {
+  turnSeq: 1, _waitingNet: false, _netUnlockTimer: null,
+  PIP_LAYOUT: {
+    2: [[50,18,0],[50,82,1]],
+    3: [[50,18,0],[50,50,0],[50,82,1]],
+    4: [[29,18,0],[71,18,0],[29,82,1],[71,82,1]],
+    5: [[29,18,0],[71,18,0],[50,50,0],[29,82,1],[71,82,1]],
+    6: [[29,18,0],[71,18,0],[29,50,0],[71,50,0],[29,82,1],[71,82,1]],
+    7: [[29,18,0],[71,18,0],[50,34,0],[29,50,0],[71,50,0],[29,82,1],[71,82,1]],
+    8: [[29,18,0],[71,18,0],[50,34,0],[29,50,0],[71,50,0],[50,66,1],[29,82,1],[71,82,1]],
+    9: [[29,16,0],[71,16,0],[29,38,0],[71,38,0],[50,50,0],[29,62,1],[71,62,1],[29,84,1],[71,84,1]],
+    10:[[29,15,0],[71,15,0],[50,28,0],[29,39,0],[71,39,0],[29,61,1],[71,61,1],[50,72,1],[29,85,1],[71,85,1]]
+  },
+
+  setWaitNetLock(ms = 4500) {
+    this._waitingNet = true; this.render();
+    clearTimeout(this._netUnlockTimer);
+    this._netUnlockTimer = setTimeout(() => {
+      if (this._waitingNet) { this._waitingNet = false; this.render(); if (State.roomCode) Net.forceResync(true); }
+    }, ms);
+  },
+
+  toggleFullscreen() {
+    SFX.click();
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => UI.toast('Gunakan layar penuh browser.'));
+    else document.exitFullscreen?.().catch(() => {});
+  },
+
+  injectStyles() {
+    const old = document.getElementById('jendRemiStyle'); if (old) old.remove();
+    const st = document.createElement('style'); st.id = 'jendRemiStyle';
+    st.textContent = `
+      .jend-arena{width:100%!important;height:100%!important;border-radius:0!important;border:none!important;padding:env(safe-area-inset-top,0px) 8px calc(46px + env(safe-area-inset-bottom,0px))!important;background:radial-gradient(ellipse at 50% 42%,#156c43 0%,#0a3d25 58%,#041a10 100%)!important;box-shadow:inset 0 0 90px rgba(0,0,0,.72)!important}
+      .jend-topbar{display:flex;align-items:center;justify-content:space-between;gap:5px;padding:5px 6px;margin:0 -8px 2px;background:rgba(6,12,24,.9);border-bottom:1.5px solid rgba(251,191,36,.32);flex-shrink:0}
+      .jend-tb-l,.jend-tb-r{display:flex;align-items:center;gap:4px;flex-shrink:0}
+      .jend-tb-turn{flex:1;min-width:0;text-align:center;font-size:.74rem;font-weight:800;color:#fde047;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+      /* KARTU REMI MODERN REALISTIS (BICYCLE/CASINO STOCK) */
+      .pcard{width:82px!important;height:122px!important;border-radius:10px!important;background:linear-gradient(155deg,#fffef9 0%,#f7f3ea 58%,#ebe5d8 100%)!important;border:1.5px solid #cbd5e1!important;color:#111827!important;padding:0!important;margin-left:-16px!important;box-shadow:0 3px 0 #cbd5e1,-4px 6px 14px rgba(0,0,0,.55),inset 0 1px 0 #fff!important;transition:transform .16s cubic-bezier(.22,1,.36,1),box-shadow .16s!important}
+      .pcard::after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(45deg,rgba(0,0,0,.012) 0 1px,transparent 1px 3px),linear-gradient(135deg,rgba(255,255,255,.45),transparent 45%);pointer-events:none;border-radius:9px}
+      .pcard.red{color:#c81e1e!important}
+      .pcard.court-card{background:linear-gradient(155deg,#fffef7 0%,#faf4e4 100%)!important;border-color:#d4a017!important}
+      .pcard.joker-b{background:linear-gradient(145deg,#1e293b,#090e1a)!important;color:#f8fafc!important;border-color:#94a3b8!important}
+      .pcard.joker-r{background:linear-gradient(145deg,#991b1b,#3b0707)!important;color:#fef08a!important;border-color:#fbbf24!important}
+      .pcard.selected{transform:translateY(-22px) scale(1.08)!important;border:2.5px solid #38bdf8!important;box-shadow:0 14px 26px rgba(56,189,248,.75)!important;z-index:16!important}
+      .pcard.hint{border:2.5px solid #fbbf24!important;box-shadow:0 0 20px rgba(251,191,36,.95)!important}
+      .rc-idx{position:absolute;display:flex;flex-direction:column;align-items:center;line-height:.92;font-family:Georgia,"Times New Roman",serif;font-weight:900;z-index:3;pointer-events:none}
+      .rc-idx.tl{top:4px;left:4px}.rc-idx.br{bottom:4px;right:4px;transform:rotate(180deg)}
+      .rc-idx .rc-v{font-size:.92rem;letter-spacing:-.5px}.rc-idx .rc-s{font-size:.72rem;margin-top:1px}
+      .rc-pips{position:absolute;inset:12px 15px;pointer-events:none;z-index:2}
+      .rc-pip{position:absolute;transform:translate(-50%,-50%);font-size:1.05rem;line-height:1;font-family:Georgia,serif}
+      .rc-pip.inv{transform:translate(-50%,-50%) rotate(180deg)}
+      .rc-ace{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:2}
+      .rc-ace-ring{width:46px;height:46px;border-radius:50%;border:1.5px solid rgba(217,119,6,.4);display:flex;align-items:center;justify-content:center;font-size:2.4rem;filter:drop-shadow(0 2px 3px rgba(0,0,0,.22))}
+      .rc-court-box{position:absolute;inset:11px 14px;border:1.4px solid #d4a017;border-radius:4px;overflow:hidden;background:#fffdf6;z-index:2;box-shadow:inset 0 0 8px rgba(180,83,9,.16)}
+      .rc-court-box img{width:100%;height:100%;object-fit:cover;display:block}
+      .pcard.mini{width:58px!important;height:86px!important;margin-left:0!important;box-shadow:0 2px 0 #cbd5e1,0 4px 10px rgba(0,0,0,.45)!important}
+      .pcard.mini .rc-idx.tl{top:3px;left:3px}.pcard.mini .rc-idx.br{bottom:3px;right:3px}
+      .pcard.mini .rc-idx .rc-v{font-size:.72rem}.pcard.mini .rc-idx .rc-s{font-size:.56rem}
+      .pcard.mini .rc-pips{inset:9px 11px}.pcard.mini .rc-pip{font-size:.72rem}
+      .pcard.mini .rc-ace-ring{width:32px;height:32px;font-size:1.65rem}
+      .pcard.mini .rc-court-box{inset:8px 10px}
+      .hand-tray{min-height:152px!important;padding:24px 14px 6px!important}
+      @media (max-width:480px){.pcard{width:74px!important;height:110px!important;margin-left:-15px!important}.hand-tray{min-height:138px!important}}
+    `;
+    document.head.appendChild(st);
+  },
+
+  getCardImageUri(c) {
+    const isRed = this.isRed(c);
+    const key = 'RM2_' + c.val + '_' + (isRed ? 'R' : 'B') + '_' + c.suit;
+    if (this._artCache[key]) return this._artCache[key];
+    const ink = isRed ? '#c81e1e' : '#0f172a';
+    const robe = isRed ? '#b91c1c' : '#1e3a8a';
+    const robe2 = isRed ? '#7f1d1d' : '#0f172a';
+    const gold = '#eab308';
+    const bg1 = '#fffdf7', bg2 = '#f5eedc';
+    let svg = '';
+    if (c.val === 11 || c.val === 12 || c.val === 13) {
+      const title = c.val === 11 ? 'JACK' : (c.val === 12 ? 'QUEEN' : 'KING');
+      const crown = c.val === 11
+        ? `<path d="M22 30 Q40 13 58 30 Z" fill="${robe}" stroke="${gold}" stroke-width="2"/><rect x="20" y="28" width="40" height="5" rx="2.5" fill="${gold}"/><path d="M58 14 C72 11 72 24 60 27" fill="none" stroke="${ink}" stroke-width="3.5" stroke-linecap="round"/>`
+        : (c.val === 12
+          ? `<polygon points="22,31 27,14 34,24 40,10 46,24 53,14 58,31" fill="${gold}" stroke="#92400e" stroke-width="1.6"/><circle cx="40" cy="12" r="2.5" fill="${ink}"/><circle cx="27" cy="15" r="2" fill="#fff"/><circle cx="53" cy="15" r="2" fill="#fff"/>`
+          : `<polygon points="19,31 23,12 32,22 40,8 48,22 57,12 61,31" fill="${gold}" stroke="#92400e" stroke-width="1.8"/><rect x="19" y="27" width="42" height="5" fill="#fef08a" stroke="#92400e" stroke-width="1.2"/><circle cx="40" cy="9" r="2.6" fill="${ink}"/>`);
+      const beard = c.val === 13 ? `<path d="M28 47 C29 61 51 61 52 47 C47 52 33 52 28 47 Z" fill="#cbd5e1" stroke="#475569" stroke-width="1.2"/>` : '';
+      const prop = c.val === 11
+        ? `<line x1="66" y1="14" x2="66" y2="86" stroke="#78350f" stroke-width="3"/><polygon points="66,7 59,22 73,22" fill="#cbd5e1" stroke="#334155" stroke-width="1.2"/>`
+        : (c.val === 12
+          ? `<circle cx="62" cy="56" r="7" fill="#e11d48" stroke="#881337" stroke-width="1.4"/><circle cx="62" cy="56" r="3" fill="#fda4af"/><line x1="62" y1="63" x2="58" y2="82" stroke="#15803d" stroke-width="2.5"/>`
+          : `<line x1="66" y1="14" x2="66" y2="80" stroke="#e2e8f0" stroke-width="4" stroke-linecap="round"/><line x1="58" y1="64" x2="74" y2="64" stroke="${gold}" stroke-width="4" stroke-linecap="round"/><circle cx="66" cy="81" r="3.5" fill="${gold}"/>`);
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 106">
+        <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/></linearGradient>
+        <linearGradient id="rb" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${robe}"/><stop offset="100%" stop-color="${robe2}"/></linearGradient></defs>
+        <rect x="1" y="1" width="78" height="104" rx="4" fill="url(#bg)" stroke="#d4a017" stroke-width="1.8"/>
+        <rect x="4" y="4" width="72" height="98" rx="2" fill="none" stroke="rgba(212,160,23,.45)" stroke-width="1"/>
+        <text x="11" y="21" font-size="14" fill="${ink}" font-family="Georgia,serif">${c.suit}</text>
+        <text x="69" y="96" font-size="14" fill="${ink}" font-family="Georgia,serif" text-anchor="end">${c.suit}</text>
+        ${crown}
+        <circle cx="40" cy="45" r="12.5" fill="#fde68a" stroke="#92400e" stroke-width="1.4"/>
+        ${beard}
+        <circle cx="35.5" cy="43" r="1.7" fill="#0f172a"/><circle cx="44.5" cy="43" r="1.7" fill="#0f172a"/>
+        <path d="M36 50 Q40 53 44 50" fill="none" stroke="${c.val===12?'#e11d48':'#78350f'}" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M14 86 C16 61 28 57 40 57 C52 57 64 61 66 86 Z" fill="url(#rb)" stroke="${gold}" stroke-width="2"/>
+        <path d="M33 58 L40 73 L47 58" fill="#fef08a"/>
+        ${prop}
+        <rect x="12" y="84" width="56" height="14" rx="3" fill="${ink}"/>
+        <text x="40" y="94.5" text-anchor="middle" font-size="9.5" font-weight="900" fill="#fef9c3" font-family="Georgia,serif" letter-spacing="1">${title}</text>
+      </svg>`;
+    } else if (c.val === 98 || c.val === 99) {
+      const isR = c.val === 99;
+      const j1 = isR ? '#991b1b' : '#1e293b', j2 = isR ? '#3b0707' : '#020617';
+      const h1 = isR ? '#ef4444' : '#334155', h2 = isR ? '#fbbf24' : '#38bdf8', h3 = isR ? '#f97316' : '#6366f1', bl = isR ? '#fde047' : '#e2e8f0';
+      svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 106">
+        <defs><linearGradient id="jb" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${j1}"/><stop offset="100%" stop-color="${j2}"/></linearGradient></defs>
+        <rect x="1" y="1" width="78" height="104" rx="5" fill="url(#jb)" stroke="${bl}" stroke-width="2"/>
+        <text x="8" y="17" font-size="10" font-weight="900" fill="${bl}" font-family="Georgia,serif">JK</text>
+        <text x="72" y="17" font-size="10" fill="${bl}" text-anchor="end">${isR?'♥♦':'♠♣'}</text>
+        <path d="M40 35 C28 17 14 15 10 27 C18 27 24 32 28 39 Z" fill="${h1}" stroke="${bl}" stroke-width="1.3"/>
+        <path d="M40 35 C34 15 40 9 40 9 C40 9 46 15 40 35 Z" fill="${h2}" stroke="${bl}" stroke-width="1.3"/>
+        <path d="M40 35 C52 17 66 15 70 27 C62 27 56 32 52 39 Z" fill="${h3}" stroke="${bl}" stroke-width="1.3"/>
+        <circle cx="10" cy="28" r="3.8" fill="${bl}"/><circle cx="40" cy="10" r="3.8" fill="${bl}"/><circle cx="70" cy="28" r="3.8" fill="${bl}"/>
+        <circle cx="40" cy="49" r="13.5" fill="#fffdf7" stroke="${bl}" stroke-width="1.6"/>
+        <polygon points="33,44 37,47 33,50" fill="${h1}"/><polygon points="47,44 43,47 47,50" fill="${h3}"/>
+        <path d="M32 54 Q40 61 48 54" fill="none" stroke="${isR?'#dc2626':'#0f172a'}" stroke-width="2.4" stroke-linecap="round"/>
+        <polygon points="16,74 28,63 40,74 52,63 64,74 58,83 22,83" fill="${h2}" stroke="${bl}" stroke-width="1.4"/>
+        <rect x="8" y="84" width="64" height="15" rx="4" fill="${bl}"/>
+        <text x="40" y="95" text-anchor="middle" font-size="10" font-weight="900" fill="${j2}" font-family="Georgia,serif" letter-spacing="1.2">JOKER</text>
+      </svg>`;
+    }
+    const uri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    this._artCache[key] = uri;
+    return uri;
+  },
+
+  cardHtml(c, clickable, mini = false) {
+    const isCourt = c.val >= 11 && c.val <= 13, isJk = this.isJoker(c), isAce = c.val === 14;
+    const cls = ['pcard', mini ? 'mini' : '', this.isRed(c) ? 'red' : '', isCourt ? 'court-card' : '', c.val === 98 ? 'joker-b' : '', c.val === 99 ? 'joker-r' : '', !mini && this.selectedIds.includes(c.id) ? 'selected' : '', !mini && (this.hintIds.includes(c.id) || (this.turn === this.mySeat() && this.mustPlayCardId === c.id)) ? 'hint' : ''].join(' ');
+    const act = clickable ? `onclick="JenderalGame.toggleSelect('${c.id}')"` : '';
+    const vLbl = isJk ? 'JK' : this.lbl(c.val);
+    const sLbl = isJk ? (c.val === 99 ? '★' : '✦') : c.suit;
+
+    let body = '';
+    if (isCourt || isJk) {
+      body = `<div class="rc-court-box" style="${isJk ? 'inset:5px;border-color:' + (c.val === 99 ? '#fbbf24' : '#94a3b8') : ''}"><img src="${this.getCardImageUri(c)}" alt="${vLbl}" draggable="false"></div>`;
+    } else if (isAce) {
+      body = `<div class="rc-ace"><div class="rc-ace-ring">${c.suit}</div></div>`;
+    } else if (this.PIP_LAYOUT[c.val]) {
+      const pips = this.PIP_LAYOUT[c.val].map(([px, py, inv]) => `<span class="rc-pip ${inv ? 'inv' : ''}" style="left:${px}%;top:${py}%">${c.suit}</span>`).join('');
+      body = `<div class="rc-pips">${pips}</div>`;
+    }
+    const idxHtml = isJk ? '' : `<div class="rc-idx tl"><span class="rc-v">${vLbl}</span><span class="rc-s">${sLbl}</span></div><div class="rc-idx br"><span class="rc-v">${vLbl}</span><span class="rc-s">${sLbl}</span></div>`;
+    return `<div class="${cls}" ${act}>${idxHtml}${body}</div>`;
+  },
+
+  humanOpeningAction(dropTris) {
+    if (this._waitingNet) return;
+    const seat = this.mySeat(); if (this.openingDecided[seat]) return;
+    if (this.online && !State.isHost) {
+      this.setWaitNetLock(4500);
+      Net.broadcast({ type: 'ACTION', payload: { act: 'OPEN_TRIS', seat, dropTris, cardIds: this.selectedIds.slice(), turnSeq: this.turnSeq } });
+      return;
+    }
+    this.execOpeningAction(seat, dropTris, this.selectedIds.slice());
+  },
+
+  humanPlay() {
+    if (this.over || this.phase !== 'PLAY' || this._waitingNet) return;
+    const seat = this.mySeat();
+    if (this.isFinished(seat) || this.turn !== seat) return UI.toast('Tunggu giliranmu!');
+    const p = this.players[seat], chosen = p.hand.filter(c => this.selectedIds.includes(c.id));
+    if (!chosen.length) return UI.toast('Pilih kartu yang ingin dijatuhkan.');
+    if (this.mustPlayCardId && (chosen.length !== 1 || chosen[0].id !== this.mustPlayCardId)) { SFX.err(); return UI.toast(`⛔ Wajib membuka dengan ${this.fmtId(this.mustPlayCardId)}!`); }
+    const combo = this.classify(chosen);
+    if (!combo) return UI.toast('Kombinasi tidak sah!');
+    if (combo.type === 'JENDERAL' && p.ownsJoker) { SFX.err(); return UI.toast('⛔ Pemilik Joker tidak boleh menjatuhkan Kartu Jenderal!'); }
+    if (!this.canBeat(combo, this.tableCombo, p)) { SFX.err(); return UI.toast('⛔ Kartu tidak cukup kuat atau jenis tidak cocok!'); }
+    if (this.online && !State.isHost) {
+      this.setWaitNetLock(4500);
+      Net.broadcast({ type: 'ACTION', payload: { act: 'PLAY', seat, cardIds: chosen.map(c => c.id), turnSeq: this.turnSeq } });
+      return;
+    }
+    this.execPlay(seat, chosen, combo);
+  },
+
+  humanPass() {
+    if (this.over || this.phase !== 'PLAY' || this._waitingNet) return;
+    const seat = this.mySeat();
+    if (this.isFinished(seat) || this.turn !== seat || !this.tableCombo) return;
+    if (this.online && !State.isHost) {
+      this.setWaitNetLock(4500);
+      Net.broadcast({ type: 'ACTION', payload: { act: 'PASS', seat, turnSeq: this.turnSeq } });
+      return;
+    }
+    this.execPass(seat);
+  },
+
+  handleRemoteAction(p) {
+    if (!p) return;
+    if ((p.act === 'PLAY' || p.act === 'PASS') && typeof p.turnSeq === 'number' && p.turnSeq !== this.turnSeq) return;
+    if (p.act === 'OPEN_TRIS') { if (this.phase === 'OPENING_TRIS') this.execOpeningAction(p.seat, p.dropTris, p.cardIds || []); }
+    else if (p.act === 'PASS') { if (this.phase === 'PLAY' && this.turn === p.seat && !this.isFinished(p.seat)) this.execPass(p.seat); }
+    else if (p.act === 'PLAY') {
+      if (this.phase !== 'PLAY' || this.turn !== p.seat || this.isFinished(p.seat)) return;
+      const pl = this.players[p.seat]; if (!pl) return;
+      const chosen = pl.hand.filter(c => (p.cardIds || []).includes(c.id));
+      if (!chosen.length) return;
+      if (this.mustPlayCardId && (chosen.length !== 1 || chosen[0].id !== this.mustPlayCardId)) return;
+      const combo = this.classify(chosen);
+      if (combo && this.canBeat(combo, this.tableCombo, pl)) this.execPlay(p.seat, chosen, combo);
+    }
+  },
+
+  _origRenderJend: JenderalGame.render,
+  render() {
+    this.injectStyles();
+    this._origRenderJend.call(this);
+    const arena = document.querySelector('#gameWorkspace .jend-arena');
+    if (!arena || arena.querySelector('.jend-topbar')) return;
+    const inRoom = Boolean(this.online && State.roomCode);
+    const q = window.Net?.netQuality || 'good', sIco = q === 'good' ? '🟢' : (q === 'slow' ? '🟡' : '🔴');
+    const turnTxt = this._waitingNet ? '⏳ Mengirim...' : (this.phase === 'OPENING_TRIS' ? '🔥 Tris Pembuka' : `➡️ Giliran: ${this.players[this.turn]?.name || ''}`);
+    const bar = document.createElement('div');
+    bar.className = 'jend-topbar';
+    bar.innerHTML = `
+      <div class="jend-tb-l">
+        <button type="button" class="btn3d dark sm" style="padding:5px 9px;font-size:.72rem" onclick="App.exitToLobby()">⬅ Lobby</button>
+        <span class="pill" style="min-height:26px;padding:3px 8px;font-size:.66rem">Ronde ${State.roundNumber}</span>
+      </div>
+      <div class="jend-tb-turn">${turnTxt}</div>
+      <div class="jend-tb-r">
+        ${inRoom ? `<button type="button" id="jendBtnSync" class="btn3d dark sm" style="padding:5px 7px;font-size:.7rem" onclick="Net.forceResync()">${sIco}</button>` : ''}
+        ${inRoom && State.isHost ? `<button type="button" class="btn3d emerald sm" style="padding:5px 7px;font-size:.7rem" onclick="UI.openOnlineHub()">🤝</button>` : ''}
+        ${inRoom ? `<button type="button" class="btn3d purple sm" style="padding:5px 7px;font-size:.7rem" onclick="Net.copyRoomCode()">📋</button>` : ''}
+        <button type="button" class="btn3d primary sm" style="padding:5px 8px;font-size:.7rem" onclick="JenderalGame.toggleFullscreen()">⛶</button>
+      </div>`;
+    arena.prepend(bar);
+  },
+
+  _origInitJend: JenderalGame.init,
+  init(opts = {}) { this.turnSeq = 1; this._waitingNet = false; clearTimeout(this._netUnlockTimer); return this._origInitJend.call(this, opts); },
+  _origExecOpenJend: JenderalGame.execOpeningAction,
+  execOpeningAction(seat, dropTris, cardIds) { this.turnSeq = (this.turnSeq || 1) + 1; return this._origExecOpenJend.call(this, seat, dropTris, cardIds); },
+  _origExecPlayJend: JenderalGame.execPlay,
+  execPlay(seat, cards, combo) { this.turnSeq = (this.turnSeq || 1) + 1; return this._origExecPlayJend.call(this, seat, cards, combo); },
+  _origExecPassJend: JenderalGame.execPass,
+  execPass(seat) { this.turnSeq = (this.turnSeq || 1) + 1; return this._origExecPassJend.call(this, seat); },
+
+  snapshot() {
+    return { players: this.players, turn: this.turn, turnSeq: this.turnSeq, phase: this.phase, openingDecided: this.openingDecided, openingDrops: this.openingDrops, finishOrder: this.finishOrder, jokerDropperSeat: this.jokerDropperSeat, tableCombo: this.tableCombo, tableHistory: this.tableHistory, lastPlayIdx: this.lastPlayIdx, passedCount: this.passedCount, jenderalWinPending: this.jenderalWinPending, mustPlayCardId: this.mustPlayCardId, over: this.over };
+  },
+
+  applySnapshot(s) {
+    this._waitingNet = false; clearTimeout(this._netUnlockTimer);
+    Object.assign(this, s);
+    this.turnSeq = Number(s.turnSeq || this.turnSeq);
+    if (this.phase === 'PLAY' && this.turn !== this.mySeat()) { this.selectedIds = []; this.hintIds = []; }
+    this.render();
+  }
+});
+/* QP_UPGRADE_V2_END */
+
 window.JenderalGame = JenderalGame;
 if (window.GameModules) GameModules.register('jenderal', JenderalGame);
