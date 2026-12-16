@@ -1570,11 +1570,12 @@ const Net = {
 
 setNetQuality(q) {
     this.netQuality = q;
-    const btn = document.getElementById('btnRoomSync');
-    if (!btn || !State.roomCode) return;
-    if (q === 'good') btn.textContent = '🟢 Sinkron';
-    else if (q === 'slow') btn.textContent = '🟡 Lambat';
-    else btn.textContent = '🔴 Reconnect';
+    const label = q === 'good' ? '🟢 Sinkron' : (q === 'slow' ? '🟡 Lambat' : '🔴 Reconnect');
+    const shortLbl = q === 'good' ? '🟢' : (q === 'slow' ? '🟡' : '🔴');
+    const b1 = document.getElementById('btnRoomSync');
+    const b2 = document.getElementById('ludoBtnSync');
+    if (b1 && State.roomCode) b1.textContent = label;
+    if (b2 && State.roomCode) b2.textContent = shortLbl;
   },
 
   ackActions(ackList) {
@@ -2534,7 +2535,7 @@ startGame(game, opts = {}) {
     this.lastOpts = opts;
     document.getElementById('arenaTitle').textContent = mod.title || game.toUpperCase();
     document.getElementById('arenaRoundBadge').textContent = `Ronde ${State.roundNumber}`;
-    document.body.classList.toggle('chess-fullscreen', game === 'catur');
+    document.body.classList.toggle('chess-fullscreen', game === 'catur' || game === 'ludo');
     UI.showScreen('screenGame');
     mod.init(opts);
     if (opts.online && State.isHost) {
@@ -2675,7 +2676,7 @@ document.addEventListener('DOMContentLoaded', () => App.init());
 <!-- MODUL GAME QUADPLAY -->
 <script src="./modules/dam.js?v=4"></script>
 <script src="./modules/ular.js?v=5"></script>
-<script src="./modules/ludo.js?v=5"></script>
+<script src="./modules/ludo.js?v=6"></script>
 <script src="./modules/jenderal.js?v=3"></script>
 <script src="./modules/uno.js?v=2"></script>
   <script src="./modules/catur.js?v=4"></script>
