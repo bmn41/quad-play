@@ -1557,7 +1557,6 @@ Object.assign(JenderalGame, {
     if (combo.type === 'JENDERAL' && p.ownsJoker) { SFX.err(); return UI.toast('⛔ Pemilik Joker tidak boleh menjatuhkan Kartu Jenderal!'); }
     if (!this.canBeat(combo, this.tableCombo, p)) { SFX.err(); return UI.toast('⛔ Kartu tidak cukup kuat atau jenis tidak cocok!'); }
     if (this.online && !State.isHost) {
-      // Optimistic card drop 0ms di layar Tamu
       const ids = new Set(chosen.map(c => c.id));
       p.hand = p.hand.filter(c => !ids.has(c.id));
       this.tableCombo = combo;
@@ -1574,7 +1573,8 @@ Object.assign(JenderalGame, {
   triggerAIIfNeeded() {
     if (this.over || this.online) return;
     if (!this.isFinished(this.turn) && this.players[this.turn]?.isAI) {
-      this._aiTimer = setTimeout(() => { if (!this.over) this.aiTurn(); }, 520);
+      // Tempo AI wajar & jelas diikuti (950ms)
+      this._aiTimer = setTimeout(() => { if (!this.over) this.aiTurn(); }, 950);
     }
   }
 });

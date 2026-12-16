@@ -1522,9 +1522,10 @@ Object.assign(DamGame, {
 
   triggerMoveAnim(m, pieceVal, burnedCells = []) {
     const now = performance.now();
-    this._anim = { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, val: pieceVal, isCap: !!m.cap, start: now, dur: m.cap ? 175 : 125 };
-    if (m.cap) this._fx.push({ r: m.cap[0], c: m.cap[1], color: '#fb7185', start: now, dur: 280 });
-    burnedCells.forEach(([br, bc]) => this._fx.push({ r: br, c: bc, color: '#f97316', start: now, dur: 320 }));
+    // Gerak keping kayu natural & berbobot (230ms biasa, 310ms lompat makan)
+    this._anim = { fr: m.fr, fc: m.fc, tr: m.tr, tc: m.tc, val: pieceVal, isCap: !!m.cap, start: now, dur: m.cap ? 310 : 230 };
+    if (m.cap) this._fx.push({ r: m.cap[0], c: m.cap[1], color: '#fb7185', start: now, dur: 400 });
+    burnedCells.forEach(([br, bc]) => this._fx.push({ r: br, c: bc, color: '#f97316', start: now, dur: 440 }));
     this.startFxLoop();
   },
 
@@ -1546,7 +1547,6 @@ Object.assign(DamGame, {
     const chosen = this.validMoves.find(m => m.tr === r && m.tc === c);
     if (chosen) {
       if (this.online && !State.isHost) {
-        // Optimistic move 0ms di layar Tamu (rasa secepat lawan AI!)
         const pVal = this.board[chosen.fr][chosen.fc];
         this.board[chosen.fr][chosen.fc] = 0;
         if (chosen.cap) { this.board[chosen.cap[0]][chosen.cap[1]] = 0; SFX.capture(); } else SFX.move();
@@ -1577,7 +1577,7 @@ Object.assign(DamGame, {
     const btn = document.getElementById('damStopChainBtn'); if (btn) btn.style.display = 'none';
     this.turn = -this.turn; this.turnSeq++;
     this.checkWin(); this.draw(); this.updateHud(); this.syncIfHost();
-    if (!this.over && !this.online && this.turn === -1) this._aiTimer = setTimeout(() => { if (!this.over) this.aiMove(); }, 220);
+    if (!this.over && !this.online && this.turn === -1) this._aiTimer = setTimeout(() => { if (!this.over) this.aiMove(); }, 460);
   },
 
   draw() {
@@ -1603,8 +1603,8 @@ Object.assign(DamGame, {
     for (const fx of this._fx) {
       const t = Math.min(1, (now - fx.start) / fx.dur), [fxX, fxY] = this.boardPoint(fx.r, fx.c, W);
       ctx.save(); ctx.globalAlpha = 1 - t;
-      ctx.beginPath(); ctx.arc(fxX, fxY, 20 + t * 46, 0, Math.PI * 2);
-      ctx.strokeStyle = fx.color; ctx.lineWidth = 6 * (1 - t); ctx.stroke(); ctx.restore();
+      ctx.beginPath(); ctx.arc(fxX, fxY, 20 + t * 48, 0, Math.PI * 2);
+      ctx.strokeStyle = fx.color; ctx.lineWidth = 7 * (1 - t); ctx.stroke(); ctx.restore();
     }
 
     for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
@@ -1619,7 +1619,7 @@ Object.assign(DamGame, {
       const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
       const [x1, y1] = this.boardPoint(this._anim.fr, this._anim.fc, W);
       const [x2, y2] = this.boardPoint(this._anim.tr, this._anim.tc, W);
-      const lift = Math.sin(t * Math.PI) * (this._anim.isCap ? 38 : 16);
+      const lift = Math.sin(t * Math.PI) * (this._anim.isCap ? 40 : 18);
       const sx = t > 0.8 ? 1 + 0.14 * Math.sin(((t - 0.8) / 0.2) * Math.PI) : 0.95;
       const sy = t > 0.8 ? 1 - 0.12 * Math.sin(((t - 0.8) / 0.2) * Math.PI) : 1.06;
       this.drawPiece3D(ctx, x1 + (x2 - x1) * ease, y1 + (y2 - y1) * ease, this._anim.val, false, lift, sx, sy);
@@ -1634,11 +1634,8 @@ Object.assign(DamGame, {
     if (s.lastMove && s.lastMove.id && s.lastMove.id !== this._lastMoveId) {
       this._lastMoveId = s.lastMove.id; this._lastMove = s.lastMove;
       const sig = `${s.lastMove.fr}_${s.lastMove.fc}_${s.lastMove.tr}_${s.lastMove.tc}`;
-      if (sig === this._optMoveSig) {
-        this._optMoveSig = '';
-      } else {
-        this.triggerMoveAnim(s.lastMove, s.lastMove.val, s.lastMove.burned || []);
-      }
+      if (sig === this._optMoveSig) this._optMoveSig = '';
+      else this.triggerMoveAnim(s.lastMove, s.lastMove.val, s.lastMove.burned || []);
     }
     this.chainPiece = s.chainPiece || null;
     const btn = document.getElementById('damStopChainBtn');

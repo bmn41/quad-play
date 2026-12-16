@@ -1481,24 +1481,25 @@ Object.assign(SnakeGame, {
   _queuedRemoteAct: null,
   _pendingSnap: null,
 
-  _injectTurboUlarCss() {
-    if (document.getElementById('ularTurboCss')) return;
+  _injectLiveUlarCss() {
+    const old = document.getElementById('ularTurboCss');
+    if (old) old.remove();
     const st = document.createElement('style');
     st.id = 'ularTurboCss';
     st.textContent = `
-      .udice-cube3d{transition:transform .48s cubic-bezier(.16,.84,.28,1)!important}
-      .udice-stage.bouncing .udice-bounce{animation-duration:.48s!important}
-      .udice-stage.bouncing .udice-shadow{animation-duration:.48s!important}
+      .udice-cube3d{transition:transform .86s cubic-bezier(.15,.82,.25,1)!important}
+      .udice-stage.bouncing .udice-bounce{animation-duration:.86s!important}
+      .udice-stage.bouncing .udice-shadow{animation-duration:.86s!important}
     `;
     document.head.appendChild(st);
   },
 
-  _origInitUlarTurbo: SnakeGame.init,
+  _origInitUlarLive: SnakeGame._origInitUlarTurbo || SnakeGame.init,
   init(opts = {}) {
     this._queuedRemoteAct = null;
     this._pendingSnap = null;
-    this._injectTurboUlarCss();
-    return this._origInitUlarTurbo.call(this, opts);
+    this._injectLiveUlarCss();
+    return this._origInitUlarLive.call(this, opts);
   },
 
   spinDice3D(val, animate = true) {
@@ -1513,9 +1514,13 @@ Object.assign(SnakeGame, {
     }
     const cx = Math.round(this._diceRot.x / 360) * 360, cy = Math.round(this._diceRot.y / 360) * 360;
     const sx = (2 + Math.floor(Math.random() * 2)) * 360, sy = (2 + Math.floor(Math.random() * 2)) * 360;
-    this._diceRot = { x: cx + sx + faceTarget.x - 10 + Math.round((Math.random() - 0.5) * 10), y: cy + sy + faceTarget.y + 12 + Math.round((Math.random() - 0.5) * 10), z: 0 };
+    this._diceRot = {
+      x: cx + sx + faceTarget.x - 10 + Math.round((Math.random() - 0.5) * 10),
+      y: cy + sy + faceTarget.y + 12 + Math.round((Math.random() - 0.5) * 10),
+      z: 0
+    };
     if (stage) { stage.classList.remove('bouncing'); void stage.offsetWidth; stage.classList.add('bouncing'); }
-    cube.style.transition = 'transform .48s cubic-bezier(.16,.84,.28,1)';
+    cube.style.transition = 'transform .86s cubic-bezier(.15,.82,.25,1)';
     cube.style.transform = `rotateX(${this._diceRot.x}deg) rotateY(${this._diceRot.y}deg)`;
   },
 
@@ -1542,6 +1547,7 @@ Object.assign(SnakeGame, {
     this.dice = val;
     this._lastRollId++;
     this._lastRoll = { id: this._lastRollId, pi: this.turn, val };
+    // Broadcast langsung agar dadu 3D berputar LIVE bersamaan di semua HP
     this.syncIfHost();
     this.playDiceAudio();
     this.spinDice3D(val, true);
@@ -1551,7 +1557,7 @@ Object.assign(SnakeGame, {
     this._aiTimer = setTimeout(() => {
       this.rolling = false;
       if (!this.over) this.movePlayer(val);
-    }, 520);
+    }, 920);
   },
 
   buildWaypoints(startPos, val, W) {
@@ -1560,17 +1566,18 @@ Object.assign(SnakeGame, {
     for (let s = 0; s < val; s++) {
       if (cur === 100) dir = -1;
       cur += dir;
-      waypoints.push({ xy: this.cellXY(cur, W), hop: true, dur: 125, sfx: 'move' });
+      // Lompatan petak demi petak natural & jelas (235ms/petak)
+      waypoints.push({ xy: this.cellXY(cur, W), hop: true, dur: 235, sfx: 'move' });
     }
     let finalPos = cur, special = '';
     if (this.LADDERS[cur]) {
       finalPos = this.LADDERS[cur]; special = 'ladder';
-      waypoints.push({ xy: this.cellXY(finalPos, W), hop: false, dur: 400, sfx: 'ladder' });
+      waypoints.push({ xy: this.cellXY(finalPos, W), hop: false, dur: 700, sfx: 'ladder' });
     } else if (this.SNAKES[cur]) {
       finalPos = this.SNAKES[cur]; special = 'snake';
       const sIdx = Math.max(0, Object.keys(this.SNAKES).indexOf(String(cur)));
       for (let k = 1; k <= 8; k++) {
-        waypoints.push({ xy: this.snakePoint(cur, finalPos, k / 8, W, sIdx), hop: false, dur: 65, sfx: k === 1 ? 'snake' : '' });
+        waypoints.push({ xy: this.snakePoint(cur, finalPos, k / 8, W, sIdx), hop: false, dur: 98, sfx: k === 1 ? 'snake' : '' });
       }
     }
     return { waypoints, finalPos, midPos: cur, special };
@@ -1596,19 +1603,19 @@ Object.assign(SnakeGame, {
         if (this._queuedRemoteAct && State.isHost) { const qa = this._queuedRemoteAct; this._queuedRemoteAct = null; this.handleRemoteAction(qa); }
         return;
       }
-      const p0 = waypoints[seg], p1 = waypoints[seg + 1], dur = p1.dur || 125;
+      const p0 = waypoints[seg], p1 = waypoints[seg + 1], dur = p1.dur || 235;
       const t = Math.min(1, (now - segStart) / dur);
       const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-      const lift = p1.hop ? Math.sin(t * Math.PI) * 22 : 0;
+      const lift = p1.hop ? Math.sin(t * Math.PI) * 24 : 0;
       let sx = 1, sy = 1;
       if (p1.hop) {
-        if (t > 0.82) { const k = (t - 0.82) / 0.18; sx = 1 + 0.15 * Math.sin(k * Math.PI); sy = 1 - 0.13 * Math.sin(k * Math.PI); }
-        else { sx = 0.94; sy = 1.07; }
+        if (t > 0.82) { const k = (t - 0.82) / 0.18; sx = 1 + 0.16 * Math.sin(k * Math.PI); sy = 1 - 0.14 * Math.sin(k * Math.PI); }
+        else { sx = 0.94; sy = 1.08; }
       }
       this._visXY[pIdx] = [p0.xy[0] + (p1.xy[0] - p0.xy[0]) * ease, p0.xy[1] + (p1.xy[1] - p0.xy[1]) * ease];
       this._pawnState[pIdx] = { lift, sx, sy };
       if (t >= 1) {
-        this._fx.push({ x: p1.xy[0], y: p1.xy[1], color: p1.sfx === 'snake' ? '#fb7185' : (p1.sfx === 'ladder' ? '#fde047' : pColor), maxR: p1.hop ? 22 : 34, start: now, dur: 200 });
+        this._fx.push({ x: p1.xy[0], y: p1.xy[1], color: p1.sfx === 'snake' ? '#fb7185' : (p1.sfx === 'ladder' ? '#fde047' : pColor), maxR: p1.hop ? 24 : 38, start: now, dur: 260 });
         if (p1.sfx === 'move') this.playPawnTap(0.95 + seg * 0.05);
         else if (p1.sfx === 'ladder') SFX.capture();
         else if (p1.sfx === 'snake') SFX.err();
@@ -1634,7 +1641,7 @@ Object.assign(SnakeGame, {
     this._lastMove = { id: this._lastMoveId, pi: pIdx, fromPos: startPos, val, toPos: finalPos };
     p.pos = finalPos;
 
-    // Parallel broadcast: kirim segera sebelum animasi lompat selesai
+    // Kirim segera lewat P2P agar pion melompat LIVE bersamaan di layar Host & teman
     if (this.online && State.isHost && !isWin) {
       Net.broadcast({
         type: 'STATE',
@@ -1664,7 +1671,7 @@ Object.assign(SnakeGame, {
           if (this.over) return;
           const ai = this.players[this.turn];
           this.execRoll((State.aiLevel === 'sulit' || State.aiLevel === 'extrim') && ai.reroll > 0 && Math.random() < 0.45);
-        }, 420);
+        }, 820);
       }
     });
   },
@@ -1710,8 +1717,8 @@ Object.assign(SnakeGame, {
     const W = this.boardSize();
     const isFreshRoll = s.lastRoll && s.lastRoll.id && s.lastRoll.id !== this._lastRollId;
     const isFreshMove = s.lastMove && s.lastMove.id && s.lastMove.id !== this._lastMoveId;
-    this.turn = s.turn; this.turnSeq = Number(s.turnSeq || this.turnSeq);
-    this.dice = s.dice || 1; this.rolling = !!s.rolling; this.over = !!s.over;
+    this.turnSeq = Number(s.turnSeq || this.turnSeq);
+    this.dice = s.dice || 1; this.rolling = !!s.rolling;
 
     if (isFreshRoll) {
       this._lastRollId = s.lastRoll.id; this._lastRoll = s.lastRoll;
@@ -1722,11 +1729,16 @@ Object.assign(SnakeGame, {
 
     if (isFreshMove && this.players.length === (s.players || []).length) {
       this._lastMoveId = s.lastMove.id; this._lastMove = s.lastMove;
-      const m = s.lastMove, finalPlayers = s.players;
+      const m = s.lastMove, finalPlayers = s.players, finalTurn = s.turn, finalOver = !!s.over;
       if (this.players[m.pi]?.pos !== m.toPos) {
         const { waypoints } = this.buildWaypoints(m.fromPos, m.val, W);
+        this.turn = m.pi;
+        this.over = false;
+        this.updateHud();
         this.animatePath(m.pi, waypoints, () => {
           this.players = finalPlayers;
+          this.turn = finalTurn;
+          this.over = finalOver;
           this._visXY = this.players.map(p => this.cellXY(p.pos, W));
           this.updateHud();
         });
@@ -1736,6 +1748,7 @@ Object.assign(SnakeGame, {
 
     cancelAnimationFrame(this._raf);
     this.animating = false; this.players = s.players;
+    this.turn = s.turn; this.over = !!s.over;
     this._visXY = this.players.map(p => this.cellXY(p.pos, W));
     this._pawnState = this.players.map(() => ({ lift: 0, sx: 1, sy: 1 }));
     this.draw(); this.updateHud();

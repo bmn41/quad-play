@@ -2009,24 +2009,25 @@ Object.assign(LudoGame, {
   _pawnSpriteCache: {},
   _lastIdleDraw: 0,
 
-  _injectTurboDiceCss() {
-    if (document.getElementById('ludoTurboCss')) return;
+  _injectLiveDiceCss() {
+    const old = document.getElementById('ludoTurboCss');
+    if (old) old.remove();
     const st = document.createElement('style');
     st.id = 'ludoTurboCss';
     st.textContent = `
-      .ldice-cube3d{transition:transform .48s cubic-bezier(.16,.84,.28,1)!important}
-      .ldice-stage.bouncing .ldice-bounce{animation-duration:.48s!important}
-      .ldice-stage.bouncing .ldice-shadow{animation-duration:.48s!important}
+      .ldice-cube3d{transition:transform .86s cubic-bezier(.15,.82,.25,1)!important}
+      .ldice-stage.bouncing .ldice-bounce{animation-duration:.86s!important}
+      .ldice-stage.bouncing .ldice-shadow{animation-duration:.86s!important}
     `;
     document.head.appendChild(st);
   },
 
-  _origInitLudoTurbo: LudoGame.init,
+  _origInitLudoLive: LudoGame._origInitLudoTurbo || LudoGame.init,
   init(opts = {}) {
     this._queuedRemoteAct = null;
     this._pendingSnap = null;
-    this._injectTurboDiceCss();
-    return this._origInitLudoTurbo.call(this, opts);
+    this._injectLiveDiceCss();
+    return this._origInitLudoLive.call(this, opts);
   },
 
   spinDice3D(val, animate = true) {
@@ -2041,9 +2042,13 @@ Object.assign(LudoGame, {
     }
     const cx = Math.round(this._diceRot.x / 360) * 360, cy = Math.round(this._diceRot.y / 360) * 360;
     const sx = (2 + Math.floor(Math.random() * 2)) * 360, sy = (2 + Math.floor(Math.random() * 2)) * 360;
-    this._diceRot = { x: cx + sx + faceTarget.x - 10 + Math.round((Math.random() - 0.5) * 10), y: cy + sy + faceTarget.y + 12 + Math.round((Math.random() - 0.5) * 10), z: 0 };
+    this._diceRot = {
+      x: cx + sx + faceTarget.x - 10 + Math.round((Math.random() - 0.5) * 10),
+      y: cy + sy + faceTarget.y + 12 + Math.round((Math.random() - 0.5) * 10),
+      z: 0
+    };
     if (stage) { stage.classList.remove('bouncing'); void stage.offsetWidth; stage.classList.add('bouncing'); }
-    cube.style.transition = 'transform .48s cubic-bezier(.16,.84,.28,1)';
+    cube.style.transition = 'transform .86s cubic-bezier(.15,.82,.25,1)';
     cube.style.transform = `rotateX(${this._diceRot.x}deg) rotateY(${this._diceRot.y}deg)`;
   },
 
@@ -2051,18 +2056,19 @@ Object.assign(LudoGame, {
     try {
       const ctx = this._audioCtx || (this._audioCtx = new (window.AudioContext || window.webkitAudioContext)());
       if (ctx.state === 'suspended') ctx.resume();
-      [0, 55, 115, 180, 260, 355, 440].forEach((ms, i, arr) => {
+      // Ketukan dadu realistis (melambat secara alami saat dadu mulai berhenti di papan)
+      [0, 75, 155, 240, 335, 445, 575, 725].forEach((ms, i, arr) => {
         setTimeout(() => {
           const now = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain();
           const isFinal = i === arr.length - 1;
           o.type = isFinal ? 'triangle' : 'square';
-          const f = isFinal ? 195 : (250 + Math.random() * 250);
+          const f = isFinal ? 185 : (240 + Math.random() * 250);
           o.frequency.setValueAtTime(f, now);
-          o.frequency.exponentialRampToValueAtTime(isFinal ? 85 : f * 0.55, now + (isFinal ? 0.08 : 0.04));
-          g.gain.setValueAtTime(isFinal ? 0.15 : 0.06, now);
-          g.gain.exponentialRampToValueAtTime(0.001, now + (isFinal ? 0.085 : 0.045));
+          o.frequency.exponentialRampToValueAtTime(isFinal ? 80 : f * 0.52, now + (isFinal ? 0.1 : 0.048));
+          g.gain.setValueAtTime(isFinal ? 0.16 : 0.065, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + (isFinal ? 0.105 : 0.052));
           o.connect(g); g.connect(ctx.destination);
-          o.start(now); o.stop(now + (isFinal ? 0.09 : 0.05));
+          o.start(now); o.stop(now + (isFinal ? 0.11 : 0.056));
         }, ms);
       });
     } catch (_) { SFX.dice(); }
@@ -2154,7 +2160,6 @@ Object.assign(LudoGame, {
     ctx.restore();
   },
 
-  /* --- HEMAT CPU HP: IDLE LOOP HANYA ~18 FPS & HANYA SAAT GILIRAN SENDIRI --- */
   startIdleLoop() {
     cancelAnimationFrame(this._idleRaf);
     const isMyTurn = this.online ? (this.turn === this.mySeatIndex()) : !this.players[this.turn]?.isAI;
@@ -2171,7 +2176,6 @@ Object.assign(LudoGame, {
     this._idleRaf = requestAnimationFrame(tick);
   },
 
-  /* --- HAPUS fitBoard() DARI draw() AGAR TIDAK MEMICU LAYOUT REFLOW 60x/DETIK --- */
   draw() {
     const cv = document.getElementById('ludoCanvas'); if (!cv) return;
     const ctx = cv.getContext('2d'), W = cv.width;
@@ -2216,11 +2220,7 @@ Object.assign(LudoGame, {
 
   handleRemoteAction(p) {
     if (!p || this.over) return;
-    // Jika Host masih di milidetik akhir animasi, antrekan aksi teman agar tidak pernah hilang!
-    if (this.animating || this.rolling) {
-      this._queuedRemoteAct = p;
-      return;
-    }
+    if (this.animating || this.rolling) { this._queuedRemoteAct = p; return; }
     if (typeof p.seat === 'number' && p.seat !== this.turn) return;
     if (typeof p.turnSeq === 'number' && p.turnSeq !== this.turnSeq) return;
     if (p.act === 'ROLL' && !this.awaitingMove) this.execRoll();
@@ -2239,7 +2239,7 @@ Object.assign(LudoGame, {
     this._lastRollId++;
     this._lastRoll = { id: this._lastRollId, pi: this.turn, val };
 
-    // Kirim segera lewat P2P agar dadu berputar bersamaan di semua HP
+    // Langsung kirim lewat P2P agar animasi kocokan dadu 3D tampil LIVE bersamaan di semua perangkat
     this.syncIfHost();
     this.playDiceAudio();
     this.spinDice3D(val, true);
@@ -2256,10 +2256,10 @@ Object.assign(LudoGame, {
         this.nextTurn(false);
         return;
       }
-      // Jika cuma 1 bidak yang sah: langsung gerakkan dalam 140ms (hemat 1 ronde jaringan!)
       if (valids.length === 1) {
+        // Jeda singkat alami (320ms) agar mata sempat melihat angka dadu, lalu bidak berjalan otomatis
         this.awaitingMove = true;
-        this._aiTimer = setTimeout(() => { if (!this.over && this.awaitingMove) this.execMove(valids[0]); }, 140);
+        this._aiTimer = setTimeout(() => { if (!this.over && this.awaitingMove) this.execMove(valids[0]); }, 320);
         return;
       }
       this.awaitingMove = true;
@@ -2269,9 +2269,9 @@ Object.assign(LudoGame, {
       this.syncIfHost();
 
       if (!this.online && p.isAI) {
-        this._aiTimer = setTimeout(() => { if (!this.over) this.aiChoose(valids); }, 280);
+        this._aiTimer = setTimeout(() => { if (!this.over) this.aiChoose(valids); }, 580);
       }
-    }, 520);
+    }, 920);
   },
 
   animateToken(pi, ti, fromStep, toStep, eatenList, onDone) {
@@ -2291,7 +2291,8 @@ Object.assign(LudoGame, {
 
     this.animating = true;
     const isExitBase = fromStep === -1;
-    const stepMs = isExitBase ? 230 : 120;
+    // Kecepatan langkah natural & hidup: keluar base 340ms, tiap langkah petak 225ms (terlihat jelas & real!)
+    const stepMs = isExitBase ? 340 : 225;
     let seg = 0, t0 = performance.now(), flyStarted = false;
     const scaleW = W / 760, endXY = pts[pts.length - 1].slice();
 
@@ -2302,14 +2303,14 @@ Object.assign(LudoGame, {
           const ft = Math.min(1, (now - fb.start) / fb.dur);
           const ease = ft < 0.5 ? 2 * ft * ft : 1 - Math.pow(-2 * ft + 2, 2) / 2;
           fb.xy = [fb.from[0] + (fb.to[0] - fb.from[0]) * ease, fb.from[1] + (fb.to[1] - fb.from[1]) * ease];
-          fb.lift = Math.sin(ft * Math.PI) * (50 * scaleW);
+          fb.lift = Math.sin(ft * Math.PI) * (54 * scaleW);
           fb.tilt = (1 - ft) * Math.sin(ft * Math.PI * 3) * 0.3;
           fb.scaleX = 1 - Math.sin(ft * Math.PI) * 0.08;
           fb.scaleY = 1 + Math.sin(ft * Math.PI) * 0.1;
           if (ft < 1) stillFlying.push(fb);
           else {
             if (this.players[fb.pi]) this.players[fb.pi].tokens[fb.ti] = -1;
-            this.spawnRipple(fb.to[0], fb.to[1], '#fb7185', 26 * scaleW, 220);
+            this.spawnRipple(fb.to[0], fb.to[1], '#fb7185', 28 * scaleW, 260);
           }
         }
         this._flyBacks = stillFlying;
@@ -2320,17 +2321,17 @@ Object.assign(LudoGame, {
         const t = Math.min(1, (now - t0) / stepMs);
         const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
         const dx = p1[0] - p0[0];
-        const lift = Math.sin(t * Math.PI) * ((isExitBase ? 36 : 20) * scaleW);
+        const lift = Math.sin(t * Math.PI) * ((isExitBase ? 40 : 24) * scaleW);
         let scaleX = 1, scaleY = 1;
         if (t < 0.18) { const k = t / 0.18; scaleX = 1 - 0.08 * k; scaleY = 1 + 0.12 * k; }
-        else if (t > 0.82) { const k = (t - 0.82) / 0.18; scaleX = 1 + 0.15 * Math.sin(k * Math.PI); scaleY = 1 - 0.13 * Math.sin(k * Math.PI); }
-        else { scaleX = 0.94; scaleY = 1.07; }
+        else if (t > 0.82) { const k = (t - 0.82) / 0.18; scaleX = 1 + 0.16 * Math.sin(k * Math.PI); scaleY = 1 - 0.14 * Math.sin(k * Math.PI); }
+        else { scaleX = 0.94; scaleY = 1.08; }
         const tilt = Math.max(-0.2, Math.min(0.2, dx * 0.004)) * Math.sin(t * Math.PI);
 
         this._animState = { pi, ti, xy: [p0[0] + (p1[0] - p0[0]) * ease, p0[1] + (p1[1] - p0[1]) * ease], lift, scaleX, scaleY, tilt };
         if (t >= 1) {
-          this.spawnRipple(p1[0], p1[1], p.color, (isExitBase ? 30 : 20) * scaleW, 200);
-          this.playPawnTap(0.95 + seg * 0.06);
+          this.spawnRipple(p1[0], p1[1], p.color, (isExitBase ? 34 : 22) * scaleW, 240);
+          this.playPawnTap(0.92 + seg * 0.05);
           seg++; t0 = now;
           if (seg >= pts.length - 1) {
             this._animState = { pi, ti, xy: endXY.slice(), lift: 0, scaleX: 1, scaleY: 1, tilt: 0 };
@@ -2340,13 +2341,13 @@ Object.assign(LudoGame, {
         this._animState = { pi, ti, xy: endXY.slice(), lift: 0, scaleX: 1, scaleY: 1, tilt: 0 };
         if (!flyStarted && Array.isArray(eatenList) && eatenList.length) {
           flyStarted = true;
-          this.spawnRipple(endXY[0], endXY[1], '#f43f5e', 42 * scaleW, 300);
+          this.spawnRipple(endXY[0], endXY[1], '#f43f5e', 44 * scaleW, 380);
           SFX.capture();
           for (const e of eatenList) {
             const ep = this.players[e.pi]; if (!ep) continue;
             this._flyBacks.push({
               pi: e.pi, ti: e.ti, from: endXY.slice(), to: this.toViewXY(this.yardSlotXY(ep.sector, e.ti, W), W),
-              xy: endXY.slice(), lift: 0, scaleX: 1, scaleY: 1, tilt: 0, start: now, dur: 340
+              xy: endXY.slice(), lift: 0, scaleX: 1, scaleY: 1, tilt: 0, start: now, dur: 460
             });
           }
         }
@@ -2355,7 +2356,6 @@ Object.assign(LudoGame, {
       this._fx = this._fx.filter(f => (now - f.start) < f.dur);
       this.draw();
 
-      // Jangan tunggu efek riak selesai untuk membuka giliran berikutnya!
       if (seg < pts.length - 1 || this._flyBacks.length > 0) {
         this._raf = requestAnimationFrame(run);
       } else {
@@ -2375,7 +2375,6 @@ Object.assign(LudoGame, {
     this._raf = requestAnimationFrame(run);
   },
 
-  /* --- PARALLEL ANIMATION: HOST KIRIM STATE SEBELUM ANIMASI SELESAI AGAR TEMAN GERAK BERSAMAAN --- */
   execMove(ti) {
     const pi = this.turn, p = this.players[pi];
     const fromSt = p.tokens[ti], toSt = fromSt === -1 ? 0 : fromSt + this.dice;
@@ -2412,7 +2411,7 @@ Object.assign(LudoGame, {
     this._lastMoveId++;
     this._lastMove = { id: this._lastMoveId, pi, ti, fromSt, toSt, dice: this.dice, eaten };
 
-    // Broadcast SEKARANG agar teman mulai melompat bersamaan dengan Host (0 detik tunggu!)
+    // Kirim segera lewat P2P agar bidak melompat LIVE bersamaan di layar Host & semua teman
     if (this.online && State.isHost && !isWin) {
       Net.broadcast({
         type: 'STATE',
@@ -2452,7 +2451,7 @@ Object.assign(LudoGame, {
       this.turn = nextTurn;
       this.updateHud();
       if (!this.over && !this.online && this.players[this.turn].isAI) {
-        this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 380);
+        this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 720);
       }
     });
   },
@@ -2462,8 +2461,82 @@ Object.assign(LudoGame, {
     this.turnSeq++;
     this.draw(); this.updateHud(); this.syncIfHost();
     if (!this.over && !this.online && this.players[this.turn].isAI) {
-      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 380);
+      this._aiTimer = setTimeout(() => { if (!this.over) this.execRoll(); }, 720);
     }
+  },
+
+  applySnapshot(s) {
+    if (!s) return;
+    this._waitingNet = false;
+    clearTimeout(this._netUnlockTimer);
+
+    if (s.players && s.players.length) {
+      const targetType = s.boardType || (s.players.length >= 5 ? 'pizza6' : 'classic4');
+      if (targetType !== this.boardType) {
+        this.configureBoard(s.players.length);
+        const titleEl = document.getElementById('arenaTitle');
+        if (titleEl) titleEl.textContent = this.boardType === 'pizza6' ? 'LUDO PIZZA (5–6)' : 'LUDO KLASIK 3D';
+      }
+    }
+
+    if (this.animating) {
+      this._pendingSnap = s;
+      return;
+    }
+
+    const prevPlayers = this.players;
+    const isFreshRoll = s.lastRoll && s.lastRoll.id && s.lastRoll.id !== this._lastRollId;
+    const isFreshMove = s.lastMove && s.lastMove.id && s.lastMove.id !== this._lastMoveId;
+
+    this.turnSeq = Number(s.turnSeq || this.turnSeq);
+    this.dice = s.dice || 6;
+    this.rolling = !!s.rolling;
+
+    if (isFreshRoll) {
+      this._lastRollId = s.lastRoll.id;
+      this._lastRoll = s.lastRoll;
+      this.playDiceAudio();
+      this.spinDice3D(s.lastRoll.val || this.dice, true);
+    } else if (!this.rolling) {
+      this.spinDice3D(this.dice, false);
+    }
+
+    if (isFreshMove && prevPlayers && prevPlayers.length === s.players.length) {
+      this._lastMoveId = s.lastMove.id;
+      this._lastMove = s.lastMove;
+      const m = s.lastMove;
+      const curSt = prevPlayers[m.pi]?.tokens?.[m.ti];
+      if (curSt !== m.toSt) {
+        const finalPlayers = s.players, finalTurn = s.turn, finalAwait = !!s.awaitingMove, finalOver = !!s.over;
+        const startStep = (typeof curSt === 'number' && curSt >= -1 && curSt < m.toSt) ? curSt : m.fromSt;
+        // Selama bidak berjalan, tampilkan status pemain yang sedang melangkah — baru pindah giliran begitu bidak mendarat!
+        this.turn = m.pi;
+        this.awaitingMove = false;
+        this.over = false;
+        this.updateHud();
+        this.animateToken(m.pi, m.ti, startStep, m.toSt, m.eaten || [], () => {
+          this.players = finalPlayers;
+          this.turn = finalTurn;
+          this.awaitingMove = finalAwait;
+          this.over = finalOver;
+          this.updateHud();
+          if (this.awaitingMove && !this.over) this.startIdleLoop();
+        });
+        return;
+      }
+    }
+
+    cancelAnimationFrame(this._raf);
+    this._animState = null;
+    this._flyBacks = [];
+    this.animating = false;
+    this.players = s.players;
+    this.turn = s.turn;
+    this.awaitingMove = !!s.awaitingMove;
+    this.over = !!s.over;
+    this.draw();
+    this.updateHud();
+    if (this.awaitingMove && !this.over) this.startIdleLoop();
   }
 });
 /* QP_TURBO_V4_END */

@@ -1056,7 +1056,8 @@ Object.assign(ChessGame, {
   _optMoveSig: '',
 
   startAnim(fr, fc, tr, tc, piece) {
-    this._anim = { fr, fc, tr, tc, piece, start: performance.now(), dur: 140 };
+    // Luncuran bidak Staunton 3D halus & natural (250ms)
+    this._anim = { fr, fc, tr, tc, piece, start: performance.now(), dur: 250 };
     cancelAnimationFrame(this._raf);
     const step = (now) => {
       if (!this._anim || (now - this._anim.start) >= this._anim.dur) { this._anim = null; this.draw(); return; }
@@ -1069,7 +1070,6 @@ Object.assign(ChessGame, {
   dispatchMove(m) {
     this.selected = null; this.legalMoves = [];
     if (this.online && !State.isHost) {
-      // Optimistic move 0ms: langsung jalan mulus di layar sendiri sambil dikirim lewat P2P!
       const cap = this.board[m.tr][m.tc] || (m.epCap ? this.board[m.epCap[0]][m.epCap[1]] : '');
       this.board = this.applyMoveSim(this.board, m);
       if (cap) SFX.capture(); else SFX.move();
@@ -1129,7 +1129,7 @@ Object.assign(ChessGame, {
       const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
       const [x1, y1] = this.rcToXY(this._anim.fr, this._anim.fc, W);
       const [x2, y2] = this.rcToXY(this._anim.tr, this._anim.tc, W);
-      this.drawStauntonPiece(ctx, x1 + (x2 - x1) * ease, y1 + (y2 - y1) * ease, this._anim.piece, cell, Math.sin(t * Math.PI) * 16);
+      this.drawStauntonPiece(ctx, x1 + (x2 - x1) * ease, y1 + (y2 - y1) * ease, this._anim.piece, cell, Math.sin(t * Math.PI) * 20);
     }
   },
 
@@ -1156,12 +1156,8 @@ Object.assign(ChessGame, {
     } else if (s.lastMove.id && s.lastMove.id !== this._lastMoveId) {
       this._lastMoveId = s.lastMove.id; this.lastMove = s.lastMove;
       const sig = `${s.lastMove.fr}_${s.lastMove.fc}_${s.lastMove.tr}_${s.lastMove.tc}`;
-      if (sig === this._optMoveSig) {
-        this._optMoveSig = '';
-        this.draw();
-      } else {
-        this.startAnim(s.lastMove.fr, s.lastMove.fc, s.lastMove.tr, s.lastMove.tc, s.lastMove.piece);
-      }
+      if (sig === this._optMoveSig) { this._optMoveSig = ''; this.draw(); }
+      else this.startAnim(s.lastMove.fr, s.lastMove.fc, s.lastMove.tr, s.lastMove.tc, s.lastMove.piece);
     } else {
       this.lastMove = s.lastMove;
       this.draw();

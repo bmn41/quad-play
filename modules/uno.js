@@ -1121,7 +1121,6 @@ Object.assign(UnoGame, {
   dispatchPlay(seat, cardId, chosenColor) {
     if (this._waitingNet) return;
     if (this.online && !State.isHost) {
-      // Optimistic card drop 0ms di layar Tamu
       const me = this.players[seat];
       const idx = me?.hand?.findIndex(c => c.id === cardId) ?? -1;
       if (idx >= 0) {
@@ -1141,7 +1140,8 @@ Object.assign(UnoGame, {
     if (this.over || this.online) return;
     const cur = this.players[this.turn];
     if (cur && cur.isAI) {
-      this._aiTimer = setTimeout(() => { if (!this.over && State.activeGame === 'uno') this.aiTurn(); }, 520);
+      // Tempo AI wajar & jelas diikuti (950ms)
+      this._aiTimer = setTimeout(() => { if (!this.over && State.activeGame === 'uno') this.aiTurn(); }, 950);
     }
   }
 });
