@@ -159,20 +159,22 @@ const ChessGame = {
   },
 
   fitBoard() {
-    const stage = document.getElementById('chessBoardStage');
-    const cv = document.getElementById('chessCanvas');
-    if (!stage || !cv) return;
-    const w = stage.clientWidth;
-    const h = stage.clientHeight;
-    if (w <= 0 || h <= 0) return;
-    const size = Math.max(160, Math.floor(Math.min(w, h)));
-    cv.style.width = size + 'px';
-    cv.style.height = size + 'px';
-    const topBar = document.getElementById('chTopBar');
-    const botBar = document.getElementById('chBotBar');
-    if (topBar) topBar.style.width = size + 'px';
-    if (botBar) botBar.style.width = size + 'px';
-  },
+  const stage = document.getElementById('chessBoardStage');
+  const cv = document.getElementById('chessCanvas');
+  if (!stage || !cv) return;
+  const w = stage.clientWidth;
+  const h = stage.clientHeight;
+  if (w <= 0 || h <= 0) return;
+  const size = Math.max(160, Math.floor(Math.min(w, h)));
+  if (this._lastBoardPx === size) return;
+  this._lastBoardPx = size;
+  cv.style.width = size + 'px';
+  cv.style.height = size + 'px';
+  const topBar = document.getElementById('chTopBar');
+  const botBar = document.getElementById('chBotBar');
+  if (topBar) topBar.style.width = size + 'px';
+  if (botBar) botBar.style.width = size + 'px';
+},
 
   colorOf(p) {
     if (!p) return null;
@@ -1452,7 +1454,8 @@ const ChessGame = {
   },
 
   draw() {
-    const cv = document.getElementById('chessCanvas'); if (!cv) return;
+  this.fitBoard();
+  const cv = document.getElementById('chessCanvas'); if (!cv) return;
     const ctx = cv.getContext('2d'), W = cv.width;
     this.buildBoardCache(W);
     ctx.drawImage(this._boardCache, 0, 0);
